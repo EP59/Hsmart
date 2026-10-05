@@ -1,0 +1,1068 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import {
+  Activity,
+  ArrowDownRight,
+  ArrowRight,
+  BedDouble,
+  Bell,
+  Building2,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  CircleHelp,
+  ClipboardList,
+  Clock3,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Users,
+  Wifi,
+  WifiOff,
+  X,
+  AlertTriangle,
+} from 'lucide-react';
+import type { Admission, Bed, BedStatus, Patient, User } from '@hsmart/contracts';
+import { BED_LABELS, ROLE_LABELS } from '@hsmart/contracts';
+import { api } from './api';
+import { Brand, Empty, ErrorNotice, Modal, Skeleton, Spinner, Success } from './components';
+import { AdmissionForm, BedAction, DischargeForm, PatientForm, Patients } from './forms';
+import { useHospital } from './useHospital';
+
+type View = 'overview' | 'beds' | 'patients';
+type Dialog =
+  | { kind: 'patient' }
+  | { kind: 'admission'; patient: Patient }
+  | { kind: 'bed'; bed: Bed; action: 'assign' | 'start' | 'complete' }
+  | { kind: 'discharge'; admission: Admission }
+  | { kind: 'help' }
+  | null;
+const time = (value: string) =>
+  new Date(value).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
+const record = (value: number) => String(value).padStart(6, '0');
+
+export function App() {
+  const [user, setUser] = useState<User | null>(null),
+    [loading, setLoading] = useState(true),
+    [demo, setDemo] = useState(false),
+    [sessionMessage, setSessionMessage] = useState('');
+  const [theme, setTheme] = useState(() => localStorage.getItem('hsmart-theme') || 'light');
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem('hsmart-theme', theme);
+  }, [theme]);
+  useEffect(() => {
+    void api<{ demo: boolean }>('/config')
+      .then((c) => setDemo(c.demo))
+      .catch(() => {});
+    void api<User>('/auth/me')
+      .then(setUser)
+      .catch(() => {})
+      .finally(() => setLoading(false));
+    const expired = () => {
+      setUser(null);
+      setSessionMessage('Tu sesión terminó. Inicia sesión para continuar.');
+    };
+    window.addEventListener('session-expired', expired);
+    return () => window.removeEventListener('session-expired', expired);
+  }, []);
+  async function logout() {
+    try {
+      await api('/auth/logout', { method: 'POST' });
+      setUser(null);
+      setSessionMessage('Sesión cerrada correctamente.');
+    } catch {
+      setSessionMessage('No se pudo cerrar la sesión. Revisa tu conexión y vuelve a intentarlo.');
+    }
+  }
+  if (loading)
+    return (
+      <div className="boot-screen">
+        <Brand />
+        <Spinner />
+        <p>Preparando tu espacio de trabajo…</p>
+      </div>
+    );
+  if (!user)
+    return (
+      <Login
+        demo={demo}
+        message={sessionMessage}
+        onLogin={(u) => {
+          setUser(u);
+          setSessionMessage('');
+        }}
+      />
+    );
+  return (
+    <Workspace
+      user={user}
+      demo={demo}
+      theme={theme}
+      onTheme={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+      onLogout={logout}
+      sessionMessage={sessionMessage}
+    />
+  );
+}
+function Login({
+  demo,
+  message,
+  onLogin,
+}: {
+  demo: boolean;
+  message: string;
+  onLogin: (user: User) => void;
+}) {
+  const [username, setUsername] = useState(''),
+    [password, setPassword] = useState(''),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  useEffect(() => {
+    if (demo) {
+      setUsername('admin');
+      setPassword('DemoHsmart2026!');
+    }
+  }, [demo]);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      onLogin(
+        await api<User>('/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password }),
+        }),
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="login-page">
+      <section className="login-story">
+        <Brand />
+        <div>
+          <span className="eyebrow">CONECTADOS PARA CUIDAR</span>
+          <h1>
+            La información correcta.
+            <br />
+            En el momento
+            <br />
+            <em>que importa.</em>
+          </h1>
+          <p>
+            Un solo espacio para coordinar ingresos, conocer la disponibilidad de camas y mantener a
+            tu equipo al día.
+          </p>
+        </div>
+        <span className="login-footer">
+          <ShieldCheck size={21} />
+          Coordinación hospitalaria · Hsmart
+        </span>
+        <div className="story-art" aria-hidden="true">
+          <Activity />
+        </div>
+      </section>
+      <section className="login-side">
+        <div className="login-card">
+          <span className="eyebrow">BIENVENIDO A HSMART</span>
+          <h2>Comienza tu jornada</h2>
+          <p>Accede con tu cuenta del hospital.</p>
+          {message && (
+            <div className="info-notice" role="status">
+              {message}
+            </div>
+          )}
+          {demo && (
+            <div className="demo-login">
+              <strong>Entorno de demostración</strong>
+              <p>
+                Los pacientes y las cuentas son ficticios. Elige un rol para explorar sus permisos.
+              </p>
+              <label>
+                Perfil de prueba
+                <select value={username} onChange={(e) => setUsername(e.target.value)}>
+                  <option value="admin">Administración · Acceso completo</option>
+                  <option value="admision">Admisión · Registro y camas</option>
+                  <option value="enfermeria">Enfermería · Camas y altas</option>
+                  <option value="limpieza">Limpieza · Preparación de camas</option>
+                </select>
+              </label>
+            </div>
+          )}
+          <form onSubmit={submit}>
+            <label>
+              Usuario
+              <input
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              Contraseña
+              <input
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </label>
+            {error && <ErrorNotice message={error} />}
+            <button className="button primary login-submit" disabled={busy}>
+              {busy ? <Spinner /> : <ArrowRight size={20} />}{' '}
+              {busy ? 'Verificando acceso…' : 'Entrar al hospital'}
+            </button>
+          </form>
+          <p className="login-note">
+            <ShieldCheck size={18} />
+            Tu acceso está limitado a las funciones de tu rol.
+          </p>
+        </div>
+      </section>
+    </main>
+  );
+}
+function Workspace({
+  user,
+  demo,
+  theme,
+  onTheme,
+  onLogout,
+  sessionMessage,
+}: {
+  user: User;
+  demo: boolean;
+  theme: string;
+  onTheme: () => void;
+  onLogout: () => void;
+  sessionMessage: string;
+}) {
+  const hospital = useHospital();
+  const { data, error, loading, refreshing, online, connected, refresh } = hospital;
+  const [view, setView] = useState<View>('overview'),
+    [menu, setMenu] = useState(false),
+    [filter, setFilter] = useState<BedStatus | 'all'>('all'),
+    [area, setArea] = useState('all'),
+    [search, setSearch] = useState('');
+  const [dialog, setDialog] = useState<Dialog>(null),
+    [toast, setToast] = useState(''),
+    [pendingBed, setPendingBed] = useState<string | null>(null);
+  const [patientRevision, setPatientRevision] = useState(0);
+  const menuWasOpen = useRef(false);
+  useEffect(() => {
+    if (menu) document.getElementById('close-menu')?.focus();
+    else if (menuWasOpen.current) document.getElementById('open-menu')?.focus();
+    menuWasOpen.current = menu;
+  }, [menu]);
+  const canRegister = ['admin', 'admission'].includes(user.role),
+    canAssign = user.role !== 'cleaning',
+    canClean = ['admin', 'nursing', 'cleaning'].includes(user.role),
+    canDischarge = ['admin', 'nursing'].includes(user.role);
+  const actionable = online && !!data && !error;
+  const beds = data?.beds || [],
+    admissions = data?.admissions || [];
+  const critical = admissions.filter((a) => a.critical);
+  const counts = {
+    all: beds.length,
+    available: beds.filter((b) => b.status === 'available').length,
+    occupied: beds.filter((b) => b.status === 'occupied').length,
+    cleaning: beds.filter((b) => b.status === 'cleaning').length,
+  };
+  const occupancy = counts.all ? Math.round((counts.occupied / counts.all) * 100) : 0;
+  const areas = [...new Set(beds.map((b) => b.area))];
+  const filtered = beds
+    .filter(
+      (b) =>
+        (filter === 'all' || b.status === filter) &&
+        (area === 'all' || b.area === area) &&
+        `${b.code} ${b.patientName || ''}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
+    )
+    .sort((a, b) => Number(b.critical) - Number(a.critical) || a.code.localeCompare(b.code));
+  const nav = [
+    { id: 'overview' as View, label: 'Vista general', Icon: LayoutDashboard },
+    { id: 'beds' as View, label: 'Gestión de camas', Icon: BedDouble },
+    ...(user.role !== 'cleaning'
+      ? [{ id: 'patients' as View, label: 'Admisión y pacientes', Icon: Users }]
+      : []),
+  ];
+  const titles = {
+    overview: ['El hospital, de un vistazo', 'Coordina la atención con información compartida.'],
+    beds: ['Cada cama, al día', 'Disponibilidad y preparación, en un mismo lugar.'],
+    patients: [
+      'Una atención bien conectada',
+      'Expedientes e ingresos para acompañar cada atención.',
+    ],
+  };
+  const syncLabel = !online
+    ? 'Sin conexión'
+    : error
+      ? 'Datos sin confirmar'
+      : !data
+        ? 'Conectando…'
+        : refreshing
+          ? 'Actualizando…'
+          : connected
+            ? 'Sincronizado'
+            : 'Reconectando';
+  async function saved(message: string) {
+    setDialog(null);
+    setToast(message);
+    await refresh();
+  }
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(''), 7000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  const go = (next: View) => {
+    setView(next);
+    setMenu(false);
+  };
+  return (
+    <div className="app-shell">
+      <a href="#main-content" className="skip-link" tabIndex={menu ? -1 : undefined}>
+        Saltar al contenido
+      </a>
+      {menu && (
+        <button
+          className="sidebar-overlay"
+          aria-label="Cerrar menú"
+          tabIndex={-1}
+          onClick={() => setMenu(false)}
+        />
+      )}
+      <aside
+        className={`sidebar ${menu ? 'is-open' : ''}`}
+        aria-label="Navegación principal"
+        role={menu ? 'dialog' : undefined}
+        aria-modal={menu ? true : undefined}
+        onKeyDown={(event) => {
+          if (!menu) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setMenu(false);
+          }
+          if (event.key === 'Tab') {
+            const controls = [
+              ...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not([disabled])'),
+            ].filter((el) => el.getClientRects().length > 0);
+            const first = controls[0],
+              last = controls[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+              event.preventDefault();
+              last?.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+              event.preventDefault();
+              first?.focus();
+            }
+          }
+        }}
+      >
+        <div className="sidebar-brand">
+          <Brand />
+          <button
+            className="icon-button mobile-only"
+            id="close-menu"
+            aria-label="Cerrar menú"
+            onClick={() => setMenu(false)}
+          >
+            <X />
+          </button>
+        </div>
+        <div className="hospital-picker">
+          <span className="hospital-icon">
+            <Building2 size={21} />
+          </span>
+          <div>
+            <strong>Hospital general</strong>
+            <span>Centro de operaciones</span>
+          </div>
+        </div>
+        <p className="nav-label">ESPACIO DE TRABAJO</p>
+        <nav>
+          {nav.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              className={`nav-item ${view === id ? 'active' : ''}`}
+              aria-current={view === id ? 'page' : undefined}
+              onClick={() => go(id)}
+            >
+              <Icon size={21} />
+              {label}
+              {view === id && <span className="nav-current" />}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-note">
+          <span className="note-icon">
+            <Activity size={22} />
+          </span>
+          <strong>Un equipo. Una misma información.</strong>
+          <p>Los cambios confirmados se comparten entre las áreas conectadas.</p>
+        </div>
+        <div className="sidebar-bottom">
+          <button className="nav-item" onClick={() => setDialog({ kind: 'help' })}>
+            <CircleHelp size={21} />
+            Guía de operación
+          </button>
+          <button className="nav-item" onClick={onTheme}>
+            {theme === 'light' ? <Moon size={21} /> : <Sun size={21} />}Modo{' '}
+            {theme === 'light' ? 'nocturno' : 'claro'}
+          </button>
+          <div className="user-block">
+            <span className="avatar">{user.name.slice(0, 1)}</span>
+            <div>
+              <strong>{user.name.split(' · ')[0]}</strong>
+              <span>{ROLE_LABELS[user.role]}</span>
+            </div>
+            <button className="icon-button" aria-label="Cerrar sesión" onClick={onLogout}>
+              <LogOut size={20} />
+            </button>
+          </div>
+        </div>
+      </aside>
+      <div className="workspace" inert={menu}>
+        <header className="topbar">
+          <div className="breadcrumb">
+            <button
+              className="icon-button mobile-only"
+              id="open-menu"
+              aria-label="Abrir menú"
+              aria-expanded={menu}
+              onClick={() => setMenu(true)}
+            >
+              <Menu />
+            </button>
+            <span className="breadcrumb-home">Operación hospitalaria</span>
+            <ChevronRight size={16} />
+            <strong>{nav.find((n) => n.id === view)?.label}</strong>
+          </div>
+          <div className="topbar-right">
+            <span
+              className={`sync-status ${online && connected && !error && data ? 'live' : 'stale'}`}
+              role="status"
+            >
+              {online && connected && !error ? <Wifi size={17} /> : <WifiOff size={17} />}
+              <span>{syncLabel}</span>
+            </span>
+            <button
+              className="icon-button"
+              aria-label="Ver ingresos prioritarios"
+              onClick={() => {
+                go('overview');
+                document
+                  .getElementById('priority-alert')
+                  ?.scrollIntoView({ behavior: 'instant', block: 'center' });
+              }}
+            >
+              <Bell size={21} />
+              {critical.length > 0 && <span className="notification-dot" />}
+            </button>
+          </div>
+        </header>
+        <main id="main-content" className="main-content" tabIndex={-1}>
+          {demo && (
+            <div className="demo-strip">
+              <span className="demo-dot" />
+              <span>Demostración · Datos ficticios</span>
+              <span className="demo-strip-end">Primera entrega: admisión y camas</span>
+            </div>
+          )}
+          <div className="page-heading">
+            <div>
+              <span className="eyebrow">
+                {new Date().toLocaleDateString('es-MX', {
+                  weekday: 'long',
+                  day: 'numeric',
+                  month: 'long',
+                })}
+              </span>
+              <h1>{titles[view][0]}</h1>
+              <p>{titles[view][1]}</p>
+            </div>
+            {canRegister && (
+              <button
+                className="button primary"
+                disabled={!actionable}
+                onClick={() => go('patients')}
+              >
+                <Plus size={21} />
+                Nuevo ingreso
+              </button>
+            )}
+          </div>
+          {sessionMessage && <ErrorNotice message={sessionMessage} />}
+          {toast && (
+            <div className="toast">
+              <Success>{toast}</Success>
+              <button
+                className="icon-button"
+                aria-label="Cerrar confirmación"
+                onClick={() => setToast('')}
+              >
+                <X size={18} />
+              </button>
+            </div>
+          )}
+          {(!online || error) && (
+            <div className="stale-banner" role="status">
+              <WifiOff size={21} />
+              <span>
+                {!online
+                  ? 'Sin conexión. Los datos mostrados pueden estar desactualizados. Las operaciones requieren conexión.'
+                  : 'No se pudo confirmar el estado actual. Conservamos la última consulta; actualiza antes de realizar cambios.'}
+              </span>
+            </div>
+          )}
+          {error && <ErrorNotice message={error} retry={() => void refresh()} />}
+          {view === 'patients' ? (
+            <>
+              <Patients
+                key={patientRevision}
+                canCreate={canRegister && actionable}
+                onCreate={() => setDialog({ kind: 'patient' })}
+                onSelect={(patient) => setDialog({ kind: 'admission', patient })}
+              />
+              <Admissions
+                admissions={admissions}
+                loading={loading}
+                canDischarge={canDischarge && actionable}
+                onDischarge={(admission) => setDialog({ kind: 'discharge', admission })}
+              />
+            </>
+          ) : (
+            <>
+              {critical.length > 0 && (
+                <section
+                  id="priority-alert"
+                  className="priority-alert"
+                  aria-label="Ingresos con prioridad crítica"
+                >
+                  <span className="priority-icon">
+                    <AlertTriangle size={23} />
+                  </span>
+                  <div>
+                    <strong>
+                      {critical.length === 1
+                        ? '1 ingreso con prioridad crítica'
+                        : `${critical.length} ingresos con prioridad crítica`}
+                    </strong>
+                    <p>
+                      {critical
+                        .map((a) => `${a.patientName} · ${a.bedCode || 'Pendiente de cama'}`)
+                        .join(' / ')}
+                    </p>
+                  </div>
+                  <span className="priority-label">Atención prioritaria</span>
+                </section>
+              )}
+              <section className="stats-grid" aria-label="Resumen de camas">
+                {[
+                  {
+                    label: 'Camas disponibles',
+                    value: counts.available,
+                    status: 'available' as const,
+                    Icon: BedDouble,
+                    note: 'Preparadas para recibir',
+                    color: 'green',
+                  },
+                  {
+                    label: 'Camas ocupadas',
+                    value: counts.occupied,
+                    status: 'occupied' as const,
+                    Icon: Users,
+                    note: 'Pacientes hospitalizados',
+                    color: 'blue',
+                  },
+                  {
+                    label: 'En limpieza',
+                    value: counts.cleaning,
+                    status: 'cleaning' as const,
+                    Icon: Sparkles,
+                    note: 'En preparación',
+                    color: 'amber',
+                  },
+                  {
+                    label: 'Ocupación actual',
+                    value: `${occupancy}%`,
+                    status: 'all' as const,
+                    Icon: Activity,
+                    note: `${counts.occupied} de ${counts.all} camas`,
+                    color: 'neutral',
+                  },
+                ].map((stat) => (
+                  <button
+                    className={`stat-card ${stat.color}`}
+                    key={stat.label}
+                    onClick={() => {
+                      setFilter(stat.status);
+                      go('beds');
+                    }}
+                    aria-label={`${stat.label}: ${loading ? 'cargando' : stat.value}. Filtrar camas.`}
+                  >
+                    <div className="stat-top">
+                      <span>{stat.label}</span>
+                      <span className="stat-icon">
+                        <stat.Icon size={21} />
+                      </span>
+                    </div>
+                    <strong className="stat-value">{loading ? '—' : stat.value}</strong>
+                    <span className="stat-note">
+                      {stat.status === 'available' ? (
+                        <CheckCircle2 size={16} />
+                      ) : stat.status === 'cleaning' ? (
+                        <Clock3 size={16} />
+                      ) : (
+                        <ArrowDownRight size={16} />
+                      )}{' '}
+                      {stat.note}
+                    </span>
+                  </button>
+                ))}
+              </section>
+              <section className="panel bed-panel">
+                <div className="section-title">
+                  <div>
+                    <div className="title-with-tag">
+                      <h2>Estado de camas</h2>
+                      <span className="neutral-badge">{counts.all} camas</span>
+                    </div>
+                    <p>Una vista compartida para coordinar mejor.</p>
+                  </div>
+                  <div className="update-tools">
+                    <span>
+                      {data ? `Última consulta ${time(data.updatedAt)}` : 'Esperando información'}
+                    </span>
+                    <button
+                      className="icon-button"
+                      disabled={refreshing || !online}
+                      aria-label="Actualizar camas"
+                      onClick={() => void refresh()}
+                    >
+                      <RefreshCw size={19} className={refreshing ? 'spin' : ''} />
+                    </button>
+                  </div>
+                </div>
+                <div className="bed-toolbar">
+                  <div className="filter-tabs" role="group" aria-label="Filtrar camas por estado">
+                    {(['all', 'available', 'occupied', 'cleaning'] as const).map((status) => (
+                      <button
+                        key={status}
+                        aria-pressed={filter === status}
+                        className={filter === status ? 'selected' : ''}
+                        onClick={() => setFilter(status)}
+                      >
+                        {status === 'all'
+                          ? 'Todas'
+                          : status === 'available'
+                            ? 'Disponibles'
+                            : BED_LABELS[status]}
+                        <span>{counts[status]}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <label className="area-select">
+                    <Building2 size={18} />
+                    <select
+                      aria-label="Filtrar por servicio"
+                      value={area}
+                      onChange={(e) => setArea(e.target.value)}
+                    >
+                      <option value="all">Todos los servicios</option>
+                      {areas.map((a) => (
+                        <option key={a}>{a}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="search-box bed-search">
+                  <Search size={19} />
+                  <input
+                    aria-label="Buscar cama o paciente"
+                    placeholder="Buscar cama o paciente…"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                </label>
+                {loading ? (
+                  <Skeleton />
+                ) : !beds.length ? (
+                  <Empty title="Sin camas registradas aún">
+                    Solicita a administración configurar el catálogo de camas.
+                    <button
+                      className="button secondary"
+                      onClick={() => setDialog({ kind: 'help' })}
+                    >
+                      Ver guía de configuración
+                    </button>
+                  </Empty>
+                ) : !filtered.length ? (
+                  <Empty title="No hay camas con estos filtros">
+                    Prueba otro servicio o estado.
+                    <button
+                      className="button secondary"
+                      onClick={() => {
+                        setFilter('all');
+                        setArea('all');
+                        setSearch('');
+                      }}
+                    >
+                      Restablecer filtros
+                    </button>
+                  </Empty>
+                ) : (
+                  <div className="bed-grid">
+                    {filtered.map((bed) => (
+                      <BedCard
+                        key={bed.id}
+                        bed={bed}
+                        pending={pendingBed === bed.id}
+                        canAssign={canAssign && actionable}
+                        canClean={canClean && actionable}
+                        canDischarge={canDischarge && actionable}
+                        onAction={(action) => setDialog({ kind: 'bed', bed, action })}
+                        onDischarge={() => {
+                          const admission = admissions.find((a) => a.id === bed.admissionId);
+                          if (admission) setDialog({ kind: 'discharge', admission });
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+                <div className="bed-legend">
+                  <span>
+                    <span className="legend-dot green" />
+                    Disponible
+                  </span>
+                  <span>
+                    <span className="legend-dot blue" />
+                    Ocupación normal
+                  </span>
+                  <span>
+                    <span className="legend-dot amber" />
+                    En preparación
+                  </span>
+                  <span>
+                    <span className="legend-dot red" />
+                    Prioridad crítica
+                  </span>
+                </div>
+              </section>
+              {view === 'overview' && (
+                <div className="overview-bottom">
+                  <section className="panel">
+                    <div className="section-title">
+                      <div>
+                        <h2>Disponibilidad por servicio</h2>
+                        <p>Distribución de las camas habilitadas.</p>
+                      </div>
+                      <Building2 size={23} />
+                    </div>
+                    {loading ? (
+                      <div className="loading-line">
+                        <Spinner />
+                        Cargando servicios…
+                      </div>
+                    ) : (
+                      areas.map((a) => {
+                        const unit = beds.filter((b) => b.area === a),
+                          free = unit.filter((b) => b.status === 'available').length;
+                        return (
+                          <div className="unit-row" key={a}>
+                            <div>
+                              <strong>{a}</strong>
+                              <span>
+                                {free} disponibles de {unit.length}
+                              </span>
+                            </div>
+                            <meter
+                              min={0}
+                              max={unit.length}
+                              value={free}
+                              aria-label={`Camas disponibles en ${a}`}
+                            />
+                          </div>
+                        );
+                      })
+                    )}
+                  </section>
+                  <section className="care-note">
+                    <span className="note-icon">
+                      <CheckCircle2 size={27} />
+                    </span>
+                    <span className="eyebrow">CONTINUIDAD DE LA ATENCIÓN</span>
+                    <h2>Una cama lista empieza con un proceso completo.</h2>
+                    <p>Alta registrada → Limpieza → Preparación confirmada → Disponible.</p>
+                    <button className="text-button" onClick={() => setDialog({ kind: 'help' })}>
+                      Consultar el flujo de trabajo <ArrowRight size={18} />
+                    </button>
+                  </section>
+                </div>
+              )}
+            </>
+          )}
+          <footer className="page-footer">
+            <span>Hsmart · Información que conecta el cuidado</span>
+            <span>
+              <ShieldCheck size={16} />
+              Acceso por rol
+            </span>
+          </footer>
+        </main>
+      </div>
+      {dialog?.kind === 'patient' && (
+        <PatientForm
+          onClose={() => setDialog(null)}
+          onSaved={(patient) => {
+            setPatientRevision((v) => v + 1);
+            setToast('Paciente registrado correctamente.');
+            setDialog({ kind: 'admission', patient });
+          }}
+        />
+      )}
+      {dialog?.kind === 'admission' && (
+        <AdmissionForm
+          patient={dialog.patient}
+          onClose={() => setDialog(null)}
+          onSaved={() =>
+            saved('Ingreso registrado correctamente. Puedes asignar una cama disponible.')
+          }
+        />
+      )}
+      {dialog?.kind === 'bed' && data && (
+        <BedAction
+          bed={dialog.bed}
+          action={dialog.action}
+          data={data}
+          onClose={() => setDialog(null)}
+          onSaved={() =>
+            saved(
+              dialog.action === 'assign'
+                ? 'Cama asignada correctamente.'
+                : dialog.action === 'start'
+                  ? 'Inicio de limpieza registrado.'
+                  : 'Preparación confirmada. La cama está disponible.',
+            )
+          }
+          onPending={(pending) => setPendingBed(pending ? dialog.bed.id : null)}
+        />
+      )}
+      {dialog?.kind === 'discharge' && (
+        <DischargeForm
+          admission={dialog.admission}
+          onClose={() => setDialog(null)}
+          onSaved={() => saved('Alta registrada correctamente.')}
+        />
+      )}
+      {dialog?.kind === 'help' && (
+        <Modal title="Guía de operación" onClose={() => setDialog(null)}>
+          <div className="help-content">
+            <h3>Del ingreso a la cama disponible</h3>
+            <ol>
+              <li>
+                Busca al paciente en Admisión y pacientes. Si no existe, registra un expediente.
+              </li>
+              <li>Registra su ingreso y selecciona el servicio.</li>
+              <li>Asigna una cama disponible desde Gestión de camas.</li>
+              <li>Cuando el equipo autorice el alta, regístrala. La cama pasará a limpieza.</li>
+              <li>Inicia la limpieza y confirma su preparación para liberar la cama.</li>
+            </ol>
+            <h3>Estado de la información</h3>
+            <p>
+              “Sincronizado” indica conexión activa y una consulta confirmada. Si la conexión falla,
+              revisa la hora de la última consulta y actualiza antes de actuar.
+            </p>
+            <h3>Catálogo de camas</h3>
+            <p>
+              Esta primera entrega incluye un catálogo de demostración. La administración de áreas y
+              nuevas camas se configurará en la siguiente fase.
+            </p>
+            <h3>Permisos de tu cuenta</h3>
+            <p>
+              Perfil actual: {ROLE_LABELS[user.role]}. Las acciones disponibles dependen del rol.
+              Limpieza consulta únicamente la información operativa de las camas.
+            </p>
+          </div>
+          <div className="dialog-actions">
+            <button className="button primary" onClick={() => setDialog(null)}>
+              Entendido <Check size={19} />
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
+function BedCard({
+  bed,
+  pending,
+  canAssign,
+  canClean,
+  canDischarge,
+  onAction,
+  onDischarge,
+}: {
+  bed: Bed;
+  pending: boolean;
+  canAssign: boolean;
+  canClean: boolean;
+  canDischarge: boolean;
+  onAction: (action: 'assign' | 'start' | 'complete') => void;
+  onDischarge: () => void;
+}) {
+  const style = bed.critical ? 'critical' : bed.status;
+  return (
+    <article
+      className={`bed-card ${style} ${pending ? 'pending' : ''}`}
+      aria-label={`Cama ${bed.code}, ${BED_LABELS[bed.status]}`}
+    >
+      <div className="bed-card-top">
+        <span className="bed-number">
+          <BedDouble size={24} />
+          <strong>{bed.code}</strong>
+        </span>
+        <span className={`status-pill ${style}`}>
+          {bed.critical ? (
+            <AlertTriangle size={15} />
+          ) : bed.status === 'available' ? (
+            <CheckCircle2 size={15} />
+          ) : bed.status === 'cleaning' ? (
+            <Sparkles size={15} />
+          ) : (
+            <span className="status-dot" />
+          )}
+          {bed.critical ? 'Crítica' : BED_LABELS[bed.status]}
+        </span>
+      </div>
+      <p className="bed-area">
+        {bed.area} <span>· {bed.floor === 0 ? 'PB' : `Piso ${bed.floor}`}</span>
+      </p>
+      <div className="bed-body">
+        {bed.status === 'occupied' ? (
+          <>
+            <strong className="patient-name">{bed.patientName || 'Cama ocupada'}</strong>
+            <span>
+              {bed.recordNumber
+                ? `Expediente ${record(bed.recordNumber)}`
+                : 'Información clínica restringida'}
+            </span>
+          </>
+        ) : bed.status === 'available' ? (
+          <>
+            <strong>Lista para recibir</strong>
+            <span>Limpieza y preparación completas</span>
+          </>
+        ) : (
+          <>
+            <strong>{bed.cleaningStartedAt ? 'Limpieza en curso' : 'Pendiente de limpieza'}</strong>
+            <span>
+              {bed.cleaningStartedAt
+                ? `Iniciada a las ${time(bed.cleaningStartedAt)}`
+                : 'En espera del equipo de limpieza'}
+            </span>
+          </>
+        )}
+      </div>
+      <div className="bed-card-footer">
+        {pending ? (
+          <span className="pending-label" role="status">
+            <Spinner />
+            Pendiente de confirmación
+          </span>
+        ) : bed.status === 'available' && canAssign ? (
+          <button className="bed-action" onClick={() => onAction('assign')}>
+            Asignar cama
+            <Plus size={18} />
+          </button>
+        ) : bed.status === 'cleaning' && canClean ? (
+          <button
+            className="bed-action"
+            onClick={() => onAction(bed.cleaningStartedAt ? 'complete' : 'start')}
+          >
+            {bed.cleaningStartedAt ? 'Confirmar preparación' : 'Iniciar limpieza'}
+            <ArrowRight size={18} />
+          </button>
+        ) : bed.status === 'occupied' && canDischarge ? (
+          <button className="bed-action" onClick={onDischarge}>
+            Registrar alta
+            <ArrowRight size={18} />
+          </button>
+        ) : (
+          <span className="bed-readonly">
+            <Clock3 size={16} />
+            Actualizada {time(bed.updatedAt)}
+          </span>
+        )}
+      </div>
+    </article>
+  );
+}
+function Admissions({
+  admissions,
+  loading,
+  canDischarge,
+  onDischarge,
+}: {
+  admissions: Admission[];
+  loading: boolean;
+  canDischarge: boolean;
+  onDischarge: (admission: Admission) => void;
+}) {
+  return (
+    <section className="panel admissions-panel">
+      <div className="section-title">
+        <div>
+          <h2>Ingresos activos</h2>
+          <p>Pacientes con atención en curso.</p>
+        </div>
+        <ClipboardList size={23} />
+      </div>
+      {loading ? (
+        <div className="loading-line">
+          <Spinner />
+          Cargando ingresos…
+        </div>
+      ) : !admissions.length ? (
+        <Empty title="Sin ingresos activos">Busca un paciente para registrar su ingreso.</Empty>
+      ) : (
+        <div className="admission-list">
+          {admissions.map((a) => (
+            <article className="admission-row" key={a.id}>
+              <div>
+                <strong>{a.patientName}</strong>
+                <span>
+                  Exp. {record(a.recordNumber)} · {a.service}
+                </span>
+              </div>
+              <span
+                className={`status-pill ${a.critical ? 'critical' : a.bedCode ? 'occupied' : 'cleaning'}`}
+              >
+                {a.critical && <AlertTriangle size={16} />}{' '}
+                {a.bedCode || (a.type === 'outpatient' ? 'Consulta externa' : 'Pendiente de cama')}
+              </span>
+              {canDischarge && (
+                <button className="button secondary" onClick={() => onDischarge(a)}>
+                  Registrar alta<span className="sr-only"> de {a.patientName}</span>
+                </button>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
