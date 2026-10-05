@@ -31,8 +31,6 @@ flowchart LR
 
 ## Tiempo real
 
-El despliegue de pruebas en Vercel usa una función HTTP reutilizable y consultas del cliente cada 10 segundos, con indicador explícito de actualización periódica. En ese entorno no se inicia el gateway ni el publicador permanente. Los detalles siguientes describen la ejecución local y Docker con WebSockets. Consulta [Vercel](vercel.md) para configuración y límites de las pruebas alojadas.
-
 Un publicador consulta el outbox cada 750 ms y emite eventos sin datos identificativos. El cliente vuelve a consultar la vista autorizada, tanto al recibir eventos como al reconectar. Además, consulta cada 20 segundos para recuperar posibles pérdidas. Los eventos pueden repetirse: invalidar y consultar resulta idempotente.
 
 Publicar no implica que todos los navegadores hayan recibido el evento. La consulta completa al reconectar resuelve esa diferencia. No se promete entrega instantánea durante cortes de red. El publicador inicial está pensado para una sola instancia; varias instancias requieren coordinación y un adaptador compartido.

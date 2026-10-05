@@ -3,10 +3,6 @@ dist/
 .env
 .env.*
 !.env.example
-.vercel/
 .data/
 .codex-tmp/
-coverage/
-test-results/
-playwright-report/
 *.log

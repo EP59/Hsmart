@@ -476,9 +476,6 @@ a {
 .sync-status.live {
   color: var(--green);
 }
-.sync-status.periodic {
-  color: var(--blue);
-}
 .sync-status.stale {
   color: var(--amber);
 }
@@ -944,9 +941,6 @@ a {
   background: var(--red);
 }
 .overview-bottom {
-  display: grid;
-  grid-template-columns: 1.15fr 1fr;
-  gap: 22px;
   margin-top: 24px;
 }
 .unit-row {
@@ -982,26 +976,6 @@ meter::-webkit-meter-bar {
 meter::-webkit-meter-optimum-value {
   background: var(--green);
   border-radius: 10px;
-}
-.care-note {
-  padding: 26px 28px;
-  background: var(--green-bg);
-  border: 1px solid color-mix(in srgb, var(--green) 15%, var(--surface));
-  border-radius: 12px;
-}
-.care-note .eyebrow {
-  font-size: 16px;
-  color: var(--green);
-  letter-spacing: 0.04em;
-}
-.care-note h2 {
-  margin: 12px 0;
-  font-size: 25px;
-  max-width: 400px;
-}
-.care-note p {
-  color: var(--muted);
-  margin-bottom: 10px;
 }
 .page-footer {
   display: flex;
@@ -1287,19 +1261,6 @@ dialog::backdrop {
 .admission-row > div > span {
   color: var(--muted);
 }
-.help-content h3 {
-  margin: 24px 0 12px;
-}
-.help-content li {
-  padding: 5px 0;
-  line-height: 1.6;
-}
-.help-content p {
-  color: var(--muted);
-}
-.help-content ol {
-  padding-left: 22px;
-}
 .boot-screen {
   display: flex;
   flex-direction: column;
@@ -1502,9 +1463,6 @@ dialog::backdrop {
   .sidebar-note {
     margin-top: 24px;
   }
-  .overview-bottom {
-    grid-template-columns: 1fr 1fr;
-  }
   .unit-row > div {
     align-items: flex-start;
     flex-direction: column;
@@ -1583,9 +1541,6 @@ dialog::backdrop {
   .bed-legend {
     justify-content: flex-start;
     gap: 12px 20px;
-  }
-  .overview-bottom {
-    grid-template-columns: 1fr;
   }
   .page-footer > span:last-child {
     display: none;
@@ -1686,13 +1641,6 @@ dialog::backdrop {
   }
   .bed-body {
     min-height: 107px;
-  }
-  .overview-bottom {
-    grid-template-columns: 1fr 1fr;
-    gap: 16px;
-  }
-  .care-note {
-    padding: 24px;
   }
   .sidebar-note {
     margin-top: 24px;
@@ -1862,9 +1810,6 @@ dialog::backdrop {
     grid-template-columns: 1fr 1fr;
     font-size: 16px;
     gap: 14px 8px;
-  }
-  .overview-bottom {
-    grid-template-columns: 1fr;
   }
   .page-footer {
     font-size: 16px;

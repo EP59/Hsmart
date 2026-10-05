@@ -35,11 +35,7 @@ export class AuthController {
     return { status: 'ok' };
   }
   @Get('config') config() {
-    return {
-      demo: settings.demo,
-      realtime: settings.realtime,
-      pollIntervalMs: settings.realtime === 'polling' ? 10000 : 20000,
-    };
+    return { demo: settings.demo };
   }
   @Post('auth/login') async login(
     @Body() body: unknown,

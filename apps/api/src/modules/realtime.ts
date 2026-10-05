@@ -3,9 +3,9 @@ import { WebSocketGateway, WebSocketServer, OnGatewayInit } from '@nestjs/websoc
 import { Server } from 'socket.io';
 import { Database } from './database';
 import { AuthService } from './auth';
-import { settings } from '../config';
+import { allowedOrigins } from '../config';
 
-@WebSocketGateway({ cors: { origin: settings.allowedOrigins, credentials: true } })
+@WebSocketGateway({ cors: { origin: allowedOrigins, credentials: true } })
 export class RealtimeGateway implements OnGatewayInit, OnModuleDestroy {
   @WebSocketServer() server!: Server;
   private timer?: NodeJS.Timeout;
@@ -17,7 +17,7 @@ export class RealtimeGateway implements OnGatewayInit, OnModuleDestroy {
   afterInit(server: Server) {
     server.use(async (socket, next) => {
       try {
-        if (!settings.allowedOrigins.includes(socket.handshake.headers.origin || ''))
+        if (!allowedOrigins.includes(socket.handshake.headers.origin || ''))
           throw new Error('Origen no permitido');
         const token = socket.handshake.headers.cookie
           ?.split(';')

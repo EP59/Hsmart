@@ -7,10 +7,8 @@ import {
   BedDouble,
   Bell,
   Building2,
-  Check,
   CheckCircle2,
   ChevronRight,
-  CircleHelp,
   ClipboardList,
   Clock3,
   LayoutDashboard,
@@ -29,10 +27,10 @@ import {
   X,
   AlertTriangle,
 } from 'lucide-react';
-import type { Admission, Bed, BedStatus, Patient, RuntimeConfig, User } from '@hsmart/contracts';
+import type { Admission, Bed, BedStatus, Patient, User } from '@hsmart/contracts';
 import { BED_LABELS, ROLE_LABELS } from '@hsmart/contracts';
 import { api } from './api';
-import { Brand, Empty, ErrorNotice, Modal, Skeleton, Spinner, Success } from './components';
+import { Brand, Empty, ErrorNotice, Skeleton, Spinner, Success } from './components';
 import { AdmissionForm, BedAction, DischargeForm, PatientForm, Patients } from './forms';
 import { useHospital } from './useHospital';
 
@@ -42,7 +40,6 @@ type Dialog =
   | { kind: 'admission'; patient: Patient }
   | { kind: 'bed'; bed: Bed; action: 'assign' | 'start' | 'complete' }
   | { kind: 'discharge'; admission: Admission }
-  | { kind: 'help' }
   | null;
 const time = (value: string) =>
   new Date(value).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
@@ -51,22 +48,21 @@ const record = (value: number) => String(value).padStart(6, '0');
 export function App() {
   const [user, setUser] = useState<User | null>(null),
     [loading, setLoading] = useState(true),
+    [demo, setDemo] = useState(false),
     [sessionMessage, setSessionMessage] = useState('');
-  const [runtime, setRuntime] = useState<RuntimeConfig>({
-    demo: false,
-    realtime: 'polling',
-    pollIntervalMs: 10000,
-  });
   const [theme, setTheme] = useState(() => localStorage.getItem('hsmart-theme') || 'light');
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('hsmart-theme', theme);
   }, [theme]);
   useEffect(() => {
-    void Promise.allSettled([
-      api<RuntimeConfig>('/config').then(setRuntime),
-      api<User>('/auth/me').then(setUser),
-    ]).finally(() => setLoading(false));
+    void api<{ demo: boolean }>('/config')
+      .then((c) => setDemo(c.demo))
+      .catch(() => {});
+    void api<User>('/auth/me')
+      .then(setUser)
+      .catch(() => {})
+      .finally(() => setLoading(false));
     const expired = () => {
       setUser(null);
       setSessionMessage('Tu sesión terminó. Inicia sesión para continuar.');
@@ -94,7 +90,7 @@ export function App() {
   if (!user)
     return (
       <Login
-        demo={runtime.demo}
+        demo={demo}
         message={sessionMessage}
         onLogin={(u) => {
           setUser(u);
@@ -105,8 +101,7 @@ export function App() {
   return (
     <Workspace
       user={user}
-      demo={runtime.demo}
-      runtime={runtime}
+      demo={demo}
       theme={theme}
       onTheme={() => setTheme(theme === 'light' ? 'dark' : 'light')}
       onLogout={logout}
@@ -230,7 +225,6 @@ function Login({
 function Workspace({
   user,
   demo,
-  runtime,
   theme,
   onTheme,
   onLogout,
@@ -238,13 +232,12 @@ function Workspace({
 }: {
   user: User;
   demo: boolean;
-  runtime: RuntimeConfig;
   theme: string;
   onTheme: () => void;
   onLogout: () => void;
   sessionMessage: string;
 }) {
-  const hospital = useHospital(runtime);
+  const hospital = useHospital();
   const { data, error, loading, refreshing, online, connected, refresh } = hospital;
   const [view, setView] = useState<View>('overview'),
     [menu, setMenu] = useState(false),
@@ -308,11 +301,9 @@ function Workspace({
         ? 'Conectando…'
         : refreshing
           ? 'Actualizando…'
-          : runtime.realtime === 'polling'
-            ? `Actualiza cada ${runtime.pollIntervalMs / 1000} s`
-            : connected
-              ? 'Sincronizado'
-              : 'Reconectando';
+          : connected
+            ? 'Sincronizado'
+            : 'Reconectando';
   async function saved(message: string) {
     setDialog(null);
     setToast(message);
@@ -410,10 +401,6 @@ function Workspace({
           <p>Los cambios confirmados se comparten entre las áreas conectadas.</p>
         </div>
         <div className="sidebar-bottom">
-          <button className="nav-item" onClick={() => setDialog({ kind: 'help' })}>
-            <CircleHelp size={21} />
-            Guía de operación
-          </button>
           <button className="nav-item" onClick={onTheme}>
             {theme === 'light' ? <Moon size={21} /> : <Sun size={21} />}Modo{' '}
             {theme === 'light' ? 'nocturno' : 'claro'}
@@ -448,16 +435,10 @@ function Workspace({
           </div>
           <div className="topbar-right">
             <span
-              className={`sync-status ${online && !error && data ? (runtime.realtime === 'polling' ? 'periodic' : connected ? 'live' : 'stale') : 'stale'}`}
+              className={`sync-status ${online && connected && !error && data ? 'live' : 'stale'}`}
               role="status"
             >
-              {runtime.realtime === 'polling' && online && !error ? (
-                <Clock3 size={17} />
-              ) : online && connected && !error ? (
-                <Wifi size={17} />
-              ) : (
-                <WifiOff size={17} />
-              )}
+              {online && connected && !error ? <Wifi size={17} /> : <WifiOff size={17} />}
               <span>{syncLabel}</span>
             </span>
             <button
@@ -704,12 +685,6 @@ function Workspace({
                 ) : !beds.length ? (
                   <Empty title="Sin camas registradas aún">
                     Solicita a administración configurar el catálogo de camas.
-                    <button
-                      className="button secondary"
-                      onClick={() => setDialog({ kind: 'help' })}
-                    >
-                      Ver guía de configuración
-                    </button>
                   </Empty>
                 ) : !filtered.length ? (
                   <Empty title="No hay camas con estos filtros">
@@ -801,17 +776,6 @@ function Workspace({
                       })
                     )}
                   </section>
-                  <section className="care-note">
-                    <span className="note-icon">
-                      <CheckCircle2 size={27} />
-                    </span>
-                    <span className="eyebrow">CONTINUIDAD DE LA ATENCIÓN</span>
-                    <h2>Una cama lista empieza con un proceso completo.</h2>
-                    <p>Alta registrada → Limpieza → Preparación confirmada → Disponible.</p>
-                    <button className="text-button" onClick={() => setDialog({ kind: 'help' })}>
-                      Consultar el flujo de trabajo <ArrowRight size={18} />
-                    </button>
-                  </section>
                 </div>
               )}
             </>
@@ -868,48 +832,6 @@ function Workspace({
           onClose={() => setDialog(null)}
           onSaved={() => saved('Alta registrada correctamente.')}
         />
-      )}
-      {dialog?.kind === 'help' && (
-        <Modal title="Guía de operación" onClose={() => setDialog(null)}>
-          <div className="help-content">
-            <h3>Del ingreso a la cama disponible</h3>
-            <ol>
-              <li>
-                Busca al paciente en Admisión y pacientes. Si no existe, registra un expediente.
-              </li>
-              <li>Registra su ingreso y selecciona el servicio.</li>
-              <li>Asigna una cama disponible desde Gestión de camas.</li>
-              <li>Cuando el equipo autorice el alta, regístrala. La cama pasará a limpieza.</li>
-              <li>Inicia la limpieza y confirma su preparación para liberar la cama.</li>
-            </ol>
-            <h3>Estado de la información</h3>
-            <p>
-              “Sincronizado” indica conexión activa y una consulta confirmada. Si la conexión falla,
-              revisa la hora de la última consulta y actualiza antes de actuar.
-            </p>
-            {runtime.realtime === 'polling' && (
-              <p>
-                En este entorno consultamos los cambios cada 10 segundos. Tus propias acciones se
-                actualizan al recibir la confirmación del servidor.
-              </p>
-            )}
-            <h3>Catálogo de camas</h3>
-            <p>
-              Esta primera entrega incluye un catálogo de demostración. La administración de áreas y
-              nuevas camas se configurará en la siguiente fase.
-            </p>
-            <h3>Permisos de tu cuenta</h3>
-            <p>
-              Perfil actual: {ROLE_LABELS[user.role]}. Las acciones disponibles dependen del rol.
-              Limpieza consulta únicamente la información operativa de las camas.
-            </p>
-          </div>
-          <div className="dialog-actions">
-            <button className="button primary" onClick={() => setDialog(null)}>
-              Entendido <Check size={19} />
-            </button>
-          </div>
-        </Modal>
       )}
     </div>
   );

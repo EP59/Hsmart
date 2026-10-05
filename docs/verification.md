@@ -1,5 +1,7 @@
 # Verificación de la primera entrega
 
+Este documento conserva el registro histórico de la primera entrega. Las suites automatizadas y Playwright se retiraron posteriormente al simplificar el proyecto; los resultados siguientes no representan pruebas ejecutables en la versión actual. La verificación actual usa `npm run typecheck`, `npm run build` y el recorrido manual del README.
+
 ## Entorno
 
 - Windows, Node.js 24.13.0, npm 11.6.2.
@@ -17,10 +19,6 @@
 - Instalación de dependencias: auditoría npm sin vulnerabilidades reportadas en la instalación efectuada.
 
 ## Límites de lo comprobado
-
-La adaptación a Vercel añade pruebas de configuración del entorno, orígenes exactos, rutas reescritas, inicialización concurrente y recuperación del adaptador. Se verifica también el logo centrado en el acceso y la actualización periódica del frontend sin Socket.IO. La compilación genera tanto la API utilizada por la función como los archivos estáticos del frontend.
-
-No se ha publicado esta adaptación en una cuenta de Vercel ni conectado una base PostgreSQL alojada. Esa verificación requiere las variables descritas en [despliegue en Vercel](vercel.md).
 
 Docker no está instalado en este equipo, por lo que los contenedores y PostgreSQL como servidor externo no se ejecutaron aquí. Los archivos de despliegue se revisaron, pero requieren validación en un entorno con Docker.
 

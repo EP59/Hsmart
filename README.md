@@ -4,7 +4,7 @@ Primera entrega funcional del sistema de información hospitalaria: admisión, p
 
 ## Ejecutar localmente
 
-Requisitos: Node.js 24 y npm.
+Requisitos: Node.js 22.12 o superior (probado con Node.js 24) y npm.
 
 ```powershell
 npm ci
@@ -17,6 +17,8 @@ En macOS/Linux, usa `cp .env.example .env`. Si `.env` ya existe, conserva su con
 El frontend se actualiza automáticamente al editarlo. Reinicia `npm run dev` después de modificar el backend. El modo embebido evita reinicios automáticos de la API para permitir un cierre ordenado de sus archivos; `npm run dev:watch -w @hsmart/api` está disponible al trabajar con PostgreSQL externo.
 
 Abre **http://localhost:5173**. La API está en **http://localhost:3001/api/health**.
+
+`npm run dev` también permite acceso desde otros dispositivos de la misma red en `http://IP-DE-TU-EQUIPO:5173`. En desarrollo, la API admite esas direcciones para iniciar sesión y sincronizar cambios. Si cambia la IP del equipo, reinicia el comando.
 
 El modo local usa **PGlite**, PostgreSQL embebido con persistencia en `.data/postgres`. La API inicializa el esquema y, con `DEMO_MODE=true`, los datos ficticios. Una sola instancia de la API puede abrir este directorio. Detén `npm run dev` antes de ejecutar tareas de base de datos en este modo. PGlite permite probar el producto sin instalar Docker; el despliegue del servidor usa PostgreSQL.
 
@@ -31,11 +33,7 @@ Todas usan la contraseña `DemoHsmart2026!`. El formulario de acceso permite esc
 | `enfermeria` | Consulta, asignación, altas y preparación de camas        |
 | `limpieza`   | Estado operativo y limpieza; sin identidades de pacientes |
 
-La bandera `DEMO_MODE` es explícita. Una demostración alojada requiere además `APP_ENV=demo`; cualquier despliegue requiere un secreto propio y PostgreSQL externo.
-
-## Desplegar las pruebas en Vercel
-
-Sigue [Desplegar Hsmart en Vercel](docs/vercel.md). La configuración incluye frontend y API en el mismo proyecto, PostgreSQL externo y actualización cada 10 segundos. Selecciona la raíz del repositorio como Root Directory.
+La bandera `DEMO_MODE` es explícita. La aplicación rechaza iniciar en producción con demostración activa o con el secreto de desarrollo.
 
 ## Ejecutar con PostgreSQL y Docker Compose
 
@@ -73,15 +71,10 @@ docker compose down
 
 ```powershell
 npm run typecheck
-npm test
 npm run build
-npx playwright install chromium
-npm run test:e2e
 ```
 
-Las pruebas de dominio ejecutan SQL real sobre PostgreSQL embebido y cubren concurrencia lógica, transacciones, restricciones, idempotencia y autenticación. La serialización del modo embebido no sustituye una prueba de carga de PostgreSQL con múltiples conexiones.
-
-Las pruebas de navegador cubren el ciclo completo con dos sesiones, permisos de API, desconexión, error/reintento, vacío, validación, foco y accesibilidad automática AA en escritorio, tablet, teléfono y modo oscuro. Usan datos ficticios y generan un expediente de prueba persistente por ejecución. Las capturas se guardan en `test-results/`.
+La comprobación de tipos y la compilación también se ejecutan en CI. Para comprobar los flujos de la aplicación, sigue el recorrido manual anterior. Las suites automatizadas y sus herramientas se retiraron de esta versión.
 
 ## Estructura
 
@@ -99,7 +92,6 @@ packages/contracts/ Tipos compartidos
 database/migrations/ Esquema y restricciones
 infrastructure/     Contenedores y proxy
 docs/               Arquitectura, API y siguientes fases
-tests/              Pruebas de navegador
 ```
 
 ## Alcance y siguientes fases

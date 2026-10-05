@@ -3,5 +3,3 @@ dist
 .data
 .codex-tmp
 package-lock.json
-test-results
-playwright-report
