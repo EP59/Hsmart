@@ -476,6 +476,9 @@ a {
 .sync-status.live {
   color: var(--green);
 }
+.sync-status.periodic {
+  color: var(--blue);
+}
 .sync-status.stale {
   color: var(--amber);
 }
@@ -1318,16 +1321,26 @@ dialog::backdrop {
   padding: 54px 64px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
+  align-items: center;
   min-height: 100vh;
 }
 .login-story .brand {
   color: #fff;
   z-index: 1;
+  font-size: clamp(64px, 7.5vw, 124px);
+  letter-spacing: -0.055em;
+  gap: clamp(14px, 1.8vw, 28px);
 }
 .login-story .brand-mark {
   background: #d9eee4;
   color: #153f3c;
+  width: 0.95em;
+  height: 0.95em;
+  border-radius: 0.22em;
+  font-size: 0.94em;
+  flex-shrink: 0;
+  letter-spacing: 0;
 }
 .login-story .brand-dot {
   color: #bfe3d2;
@@ -1336,28 +1349,21 @@ dialog::backdrop {
   color: #bad4cd;
   font-size: 16px;
   letter-spacing: 0.12em;
+  text-align: center;
+  margin-top: 28px;
 }
-.login-story > div:nth-child(2) {
+.login-logo {
   z-index: 1;
-  max-width: 570px;
-  padding: 65px 0;
-}
-.login-story h1 {
-  font-size: clamp(38px, 4vw, 65px);
-  line-height: 1.2;
-  margin: 22px 0 25px;
-  letter-spacing: -0.05em;
-}
-.login-story h1 em {
-  font-style: normal;
-  color: #b8ddc9;
-}
-.login-story p {
-  color: #c5d8d3;
-  max-width: 460px;
-  font-size: 19px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 .login-footer {
+  position: absolute;
+  bottom: 48px;
+  left: 32px;
+  right: 32px;
+  justify-content: center;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1394,7 +1400,7 @@ dialog::backdrop {
   width: 100%;
   max-width: 440px;
 }
-.login-card h2 {
+.login-card h1 {
   font-size: 34px;
   margin: 13px 0;
 }
@@ -1604,9 +1610,6 @@ dialog::backdrop {
   }
   .login-side {
     padding: 30px;
-  }
-  .login-story h1 {
-    font-size: 42px;
   }
 }
 @media (max-width: 1100px) {

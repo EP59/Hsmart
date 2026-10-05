@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
-import type { Snapshot } from '@hsmart/contracts';
+import type { RuntimeConfig, Snapshot } from '@hsmart/contracts';
 import { api } from './api';
 
-export function useHospital() {
+export function useHospital(runtime: RuntimeConfig) {
   const [data, setData] = useState<Snapshot | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -31,21 +31,24 @@ export function useHospital() {
   }, []);
   useEffect(() => {
     void refresh();
-    const socket = io({ withCredentials: true, transports: ['websocket', 'polling'] });
-    socket.on('connect', () => {
+    const socket =
+      runtime.realtime === 'websocket'
+        ? io({ withCredentials: true, transports: ['websocket', 'polling'] })
+        : null;
+    socket?.on('connect', () => {
       setConnected(true);
       void refresh();
     });
-    socket.on('disconnect', () => setConnected(false));
-    socket.on('connect_error', () => setConnected(false));
-    socket.on('hospital.changed', () => void refresh());
+    socket?.on('disconnect', () => setConnected(false));
+    socket?.on('connect_error', () => setConnected(false));
+    socket?.on('hospital.changed', () => void refresh());
     const poll = setInterval(() => {
       if (navigator.onLine) void refresh();
-    }, 20000);
+    }, runtime.pollIntervalMs);
     const reconnect = () => {
       setOnline(true);
       void refresh();
-      socket.connect();
+      socket?.connect();
     };
     const offline = () => {
       setOnline(false);
@@ -59,12 +62,12 @@ export function useHospital() {
     window.addEventListener('focus', focus);
     return () => {
       sequence.current++;
-      socket.disconnect();
+      socket?.disconnect();
       clearInterval(poll);
       window.removeEventListener('online', reconnect);
       window.removeEventListener('offline', offline);
       window.removeEventListener('focus', focus);
     };
-  }, [refresh]);
+  }, [refresh, runtime.realtime, runtime.pollIntervalMs]);
   return { data, error, loading, refreshing, refresh, online, connected };
 }

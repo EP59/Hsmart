@@ -18,6 +18,10 @@
 
 ## Límites de lo comprobado
 
+La adaptación a Vercel añade pruebas de configuración del entorno, orígenes exactos, rutas reescritas, inicialización concurrente y recuperación del adaptador. Se verifica también el logo centrado en el acceso y la actualización periódica del frontend sin Socket.IO. La compilación genera tanto la API utilizada por la función como los archivos estáticos del frontend.
+
+No se ha publicado esta adaptación en una cuenta de Vercel ni conectado una base PostgreSQL alojada. Esa verificación requiere las variables descritas en [despliegue en Vercel](vercel.md).
+
 Docker no está instalado en este equipo, por lo que los contenedores y PostgreSQL como servidor externo no se ejecutaron aquí. Los archivos de despliegue se revisaron, pero requieren validación en un entorno con Docker.
 
 La prueba de asignaciones simultáneas comprueba resultados y restricciones sobre PGlite, cuyo acceso local se serializa. Queda pendiente comprobar bloqueos, aislamiento y carga con múltiples conexiones contra PostgreSQL externo.

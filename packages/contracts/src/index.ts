@@ -1,6 +1,11 @@
 export type Role = 'admission' | 'nursing' | 'cleaning' | 'admin';
 export type BedStatus = 'available' | 'occupied' | 'cleaning';
 export type AdmissionType = 'hospitalization' | 'emergency' | 'outpatient';
+export interface RuntimeConfig {
+  demo: boolean;
+  realtime: 'websocket' | 'polling';
+  pollIntervalMs: number;
+}
 export interface User {
   id: string;
   name: string;

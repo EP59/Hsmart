@@ -1,5 +1,5 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
-import { PGlite } from '@electric-sql/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { Pool } from 'pg';
 import { chmod, mkdir, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -27,13 +27,26 @@ export class Database implements Sql, OnModuleDestroy {
   private pg?: Pool;
   private local?: PGlite;
   private queue: Promise<unknown> = Promise.resolve();
+  get isPostgres() {
+    return Boolean(this.pg);
+  }
   async open(memory = false, directory = join(root, '.data', 'postgres')) {
     if (memory || settings.databaseMode === 'embedded') {
+      const { PGlite } = await import('@electric-sql/pglite');
       if (!memory) await prepareLocalDirectory(directory);
       this.local = new PGlite(memory ? undefined : directory);
       await this.local.waitReady;
     } else {
-      this.pg = new Pool({ connectionString: settings.databaseUrl, max: 10 });
+      this.pg = new Pool({
+        connectionString: settings.databaseUrl,
+        max: settings.serverless ? 3 : 10,
+        connectionTimeoutMillis: 10000,
+        idleTimeoutMillis: settings.serverless ? 5000 : 30000,
+        allowExitOnIdle: settings.serverless,
+      });
+      this.pg.on('error', () =>
+        console.error('La conexión inactiva con PostgreSQL se interrumpió.'),
+      );
       await this.pg.query('SELECT 1');
     }
     return this;

@@ -29,7 +29,7 @@ import {
   X,
   AlertTriangle,
 } from 'lucide-react';
-import type { Admission, Bed, BedStatus, Patient, User } from '@hsmart/contracts';
+import type { Admission, Bed, BedStatus, Patient, RuntimeConfig, User } from '@hsmart/contracts';
 import { BED_LABELS, ROLE_LABELS } from '@hsmart/contracts';
 import { api } from './api';
 import { Brand, Empty, ErrorNotice, Modal, Skeleton, Spinner, Success } from './components';
@@ -51,21 +51,22 @@ const record = (value: number) => String(value).padStart(6, '0');
 export function App() {
   const [user, setUser] = useState<User | null>(null),
     [loading, setLoading] = useState(true),
-    [demo, setDemo] = useState(false),
     [sessionMessage, setSessionMessage] = useState('');
+  const [runtime, setRuntime] = useState<RuntimeConfig>({
+    demo: false,
+    realtime: 'polling',
+    pollIntervalMs: 10000,
+  });
   const [theme, setTheme] = useState(() => localStorage.getItem('hsmart-theme') || 'light');
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem('hsmart-theme', theme);
   }, [theme]);
   useEffect(() => {
-    void api<{ demo: boolean }>('/config')
-      .then((c) => setDemo(c.demo))
-      .catch(() => {});
-    void api<User>('/auth/me')
-      .then(setUser)
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    void Promise.allSettled([
+      api<RuntimeConfig>('/config').then(setRuntime),
+      api<User>('/auth/me').then(setUser),
+    ]).finally(() => setLoading(false));
     const expired = () => {
       setUser(null);
       setSessionMessage('Tu sesión terminó. Inicia sesión para continuar.');
@@ -93,7 +94,7 @@ export function App() {
   if (!user)
     return (
       <Login
-        demo={demo}
+        demo={runtime.demo}
         message={sessionMessage}
         onLogin={(u) => {
           setUser(u);
@@ -104,7 +105,8 @@ export function App() {
   return (
     <Workspace
       user={user}
-      demo={demo}
+      demo={runtime.demo}
+      runtime={runtime}
       theme={theme}
       onTheme={() => setTheme(theme === 'light' ? 'dark' : 'light')}
       onLogout={logout}
@@ -151,20 +153,9 @@ function Login({
   return (
     <main className="login-page">
       <section className="login-story">
-        <Brand />
-        <div>
+        <div className="login-logo" aria-label="Hsmart">
+          <Brand />
           <span className="eyebrow">CONECTADOS PARA CUIDAR</span>
-          <h1>
-            La información correcta.
-            <br />
-            En el momento
-            <br />
-            <em>que importa.</em>
-          </h1>
-          <p>
-            Un solo espacio para coordinar ingresos, conocer la disponibilidad de camas y mantener a
-            tu equipo al día.
-          </p>
         </div>
         <span className="login-footer">
           <ShieldCheck size={21} />
@@ -177,7 +168,7 @@ function Login({
       <section className="login-side">
         <div className="login-card">
           <span className="eyebrow">BIENVENIDO A HSMART</span>
-          <h2>Comienza tu jornada</h2>
+          <h1>Comienza tu jornada</h1>
           <p>Accede con tu cuenta del hospital.</p>
           {message && (
             <div className="info-notice" role="status">
@@ -239,6 +230,7 @@ function Login({
 function Workspace({
   user,
   demo,
+  runtime,
   theme,
   onTheme,
   onLogout,
@@ -246,12 +238,13 @@ function Workspace({
 }: {
   user: User;
   demo: boolean;
+  runtime: RuntimeConfig;
   theme: string;
   onTheme: () => void;
   onLogout: () => void;
   sessionMessage: string;
 }) {
-  const hospital = useHospital();
+  const hospital = useHospital(runtime);
   const { data, error, loading, refreshing, online, connected, refresh } = hospital;
   const [view, setView] = useState<View>('overview'),
     [menu, setMenu] = useState(false),
@@ -315,9 +308,11 @@ function Workspace({
         ? 'Conectando…'
         : refreshing
           ? 'Actualizando…'
-          : connected
-            ? 'Sincronizado'
-            : 'Reconectando';
+          : runtime.realtime === 'polling'
+            ? `Actualiza cada ${runtime.pollIntervalMs / 1000} s`
+            : connected
+              ? 'Sincronizado'
+              : 'Reconectando';
   async function saved(message: string) {
     setDialog(null);
     setToast(message);
@@ -453,10 +448,16 @@ function Workspace({
           </div>
           <div className="topbar-right">
             <span
-              className={`sync-status ${online && connected && !error && data ? 'live' : 'stale'}`}
+              className={`sync-status ${online && !error && data ? (runtime.realtime === 'polling' ? 'periodic' : connected ? 'live' : 'stale') : 'stale'}`}
               role="status"
             >
-              {online && connected && !error ? <Wifi size={17} /> : <WifiOff size={17} />}
+              {runtime.realtime === 'polling' && online && !error ? (
+                <Clock3 size={17} />
+              ) : online && connected && !error ? (
+                <Wifi size={17} />
+              ) : (
+                <WifiOff size={17} />
+              )}
               <span>{syncLabel}</span>
             </span>
             <button
@@ -886,6 +887,12 @@ function Workspace({
               “Sincronizado” indica conexión activa y una consulta confirmada. Si la conexión falla,
               revisa la hora de la última consulta y actualiza antes de actuar.
             </p>
+            {runtime.realtime === 'polling' && (
+              <p>
+                En este entorno consultamos los cambios cada 10 segundos. Tus propias acciones se
+                actualizan al recibir la confirmación del servidor.
+              </p>
+            )}
             <h3>Catálogo de camas</h3>
             <p>
               Esta primera entrega incluye un catálogo de demostración. La administración de áreas y

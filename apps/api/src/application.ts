@@ -1,0 +1,88 @@
+import 'reflect-metadata';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import { json, Request, Response, NextFunction } from 'express';
+import { settings } from './config';
+import { Database } from './modules/database';
+import { AccessGuard, AuthService } from './modules/auth';
+import { HospitalService } from './modules/hospital';
+import { AuthController, HospitalController } from './modules/controllers';
+import { RealtimeGateway } from './modules/realtime';
+import { seed } from './seed';
+
+@Catch()
+class HumanErrorFilter implements ExceptionFilter {
+  catch(error: unknown, host: ArgumentsHost) {
+    const res = host.switchToHttp().getResponse<Response>();
+    if (error instanceof HttpException) {
+      const response = error.getResponse();
+      res
+        .status(error.getStatus())
+        .json(typeof response === 'string' ? { message: response } : response);
+    } else {
+      console.error('Error de operación:', error instanceof Error ? error.message : 'desconocido');
+      res.status(500).json({
+        message:
+          'No se pudo completar la operación. Tus datos capturados se conservaron; vuelve a intentarlo.',
+      });
+    }
+  }
+}
+@Module({
+  controllers: [AuthController, HospitalController],
+  providers: [
+    {
+      provide: Database,
+      useFactory: async () => {
+        const db = await new Database().open();
+        if (settings.autoMigrate) await db.migrate();
+        if (settings.demo) await seed(db);
+        return db;
+      },
+    },
+    AuthService,
+    AccessGuard,
+    HospitalService,
+    ...(settings.realtime === 'websocket' ? [RealtimeGateway] : []),
+  ],
+})
+class AppModule {}
+export async function createApplication() {
+  const app = await NestFactory.create(AppModule, { bodyParser: false, abortOnError: false });
+  app.use(helmet());
+  app.use(json({ limit: '64kb' }));
+  app.use(cookieParser());
+  app.enableCors({ origin: settings.allowedOrigins, credentials: true });
+  const attempts = new Map<string, { count: number; expires: number }>();
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+      !settings.allowedOrigins.includes(req.headers.origin || '')
+    ) {
+      res.status(403).json({ message: 'El origen de la solicitud no está permitido.' });
+      return;
+    }
+    if (req.path === '/api/auth/login' && req.method === 'POST') {
+      const now = Date.now();
+      for (const [key, value] of attempts) if (value.expires < now) attempts.delete(key);
+      const key = req.ip || 'local';
+      const entry = attempts.get(key) || { count: 0, expires: now + 5 * 60_000 };
+      entry.count++;
+      attempts.set(key, entry);
+      if (entry.count > 20) {
+        res.status(429).json({
+          message: 'Demasiados intentos. Espera cinco minutos antes de volver a intentar.',
+        });
+        return;
+      }
+    }
+    next();
+  });
+  app.useGlobalFilters(new HumanErrorFilter());
+  if (!settings.serverless) app.enableShutdownHooks();
+  await app.init();
+  return app;
+}

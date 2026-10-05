@@ -5,6 +5,8 @@ import { hashPassword } from './modules/auth';
 export async function seed(db: Database) {
   const passwordHash = await hashPassword('DemoHsmart2026!');
   await db.transaction(async (tx) => {
+    // Different function instances can initialize together on a cold deployment.
+    if (db.isPostgres) await tx.query('SELECT pg_advisory_xact_lock(482020)');
     for (const [username, name, role] of [
       ['admin', 'Andrea · Coordinación', 'admin'],
       ['admision', 'Emilio · Admisión', 'admission'],

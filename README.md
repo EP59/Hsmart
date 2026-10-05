@@ -4,7 +4,7 @@ Primera entrega funcional del sistema de información hospitalaria: admisión, p
 
 ## Ejecutar localmente
 
-Requisitos: Node.js 22.12 o superior (probado con Node.js 24) y npm.
+Requisitos: Node.js 24 y npm.
 
 ```powershell
 npm ci
@@ -31,7 +31,11 @@ Todas usan la contraseña `DemoHsmart2026!`. El formulario de acceso permite esc
 | `enfermeria` | Consulta, asignación, altas y preparación de camas        |
 | `limpieza`   | Estado operativo y limpieza; sin identidades de pacientes |
 
-La bandera `DEMO_MODE` es explícita. La aplicación rechaza iniciar en producción con demostración activa o con el secreto de desarrollo.
+La bandera `DEMO_MODE` es explícita. Una demostración alojada requiere además `APP_ENV=demo`; cualquier despliegue requiere un secreto propio y PostgreSQL externo.
+
+## Desplegar las pruebas en Vercel
+
+Sigue [Desplegar Hsmart en Vercel](docs/vercel.md). La configuración incluye frontend y API en el mismo proyecto, PostgreSQL externo y actualización cada 10 segundos. Selecciona la raíz del repositorio como Root Directory.
 
 ## Ejecutar con PostgreSQL y Docker Compose
 
