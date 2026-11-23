@@ -8,6 +8,19 @@ export class RequestError extends Error {
     super(details.message);
   }
 }
+/**
+ * Random UUID v4 for Idempotency-Key. `crypto.randomUUID` only exists in secure
+ * contexts (HTTPS or localhost); opening the app by LAN IP (http://192.168.x.x:5173)
+ * must still work, so fall back to `crypto.getRandomValues`, which is always available.
+ */
+export function newKey(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 /** User-facing text for a failed request, including field-level validation details. */
 export function describeError(error: unknown): string {
   const err = error as Partial<RequestError>;
@@ -47,7 +60,7 @@ export function post<T>(path: string, body: unknown, key: string) {
     headers: { 'Idempotency-Key': key },
   });
 }
-export function put<T>(path: string, body: unknown, key: string = crypto.randomUUID()) {
+export function put<T>(path: string, body: unknown, key: string = newKey()) {
   return api<T>(path, {
     method: 'PUT',
     body: JSON.stringify(body),

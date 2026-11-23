@@ -28,7 +28,7 @@ import type {
   VitalSigns,
 } from '@hsmart/contracts';
 import { NOTE_LABELS, TRIAGE_COLORS, TRIAGE_LABELS } from '@hsmart/contracts';
-import { api, describeError, post, put } from './api';
+import { api, describeError, newKey, post, put } from './api';
 import { Empty, ErrorNotice, Modal, Spinner, SubmitButton } from './components';
 
 const record = (n: number) => String(n).padStart(6, '0');
@@ -971,7 +971,7 @@ function NoteForm({
       if (note) {
         await put(`/notes/${note.id}`, { type, content });
       } else {
-        await post(`/admissions/${admissionId}/notes`, { type, content }, crypto.randomUUID());
+        await post(`/admissions/${admissionId}/notes`, { type, content }, newKey());
       }
       onSaved();
     } catch (err) {
@@ -1061,7 +1061,7 @@ function VitalsForm({
       if (initial) {
         await put(`/vitals/${initial.id}`, body);
       } else {
-        await post(`/admissions/${admissionId}/vitals`, body, crypto.randomUUID());
+        await post(`/admissions/${admissionId}/vitals`, body, newKey());
       }
       onSaved();
     } catch (err) {
@@ -1158,7 +1158,7 @@ function DiagnosisForm({
       if (initial) {
         await put(`/diagnoses/${initial.id}`, form);
       } else {
-        await post(`/admissions/${admissionId}/diagnoses`, form, crypto.randomUUID());
+        await post(`/admissions/${admissionId}/diagnoses`, form, newKey());
       }
       onSaved();
     } catch (err) {
@@ -1282,7 +1282,7 @@ function TriageForm({
       if (initial) {
         await put(`/triage/${initial.id}`, payload);
       } else {
-        await post('/triage', payload, crypto.randomUUID());
+        await post('/triage', payload, newKey());
       }
       onSaved();
     } catch (err) {
@@ -1448,7 +1448,7 @@ function ImageUpload({
           dataUrl: preview,
           description: description || null,
         },
-        crypto.randomUUID(),
+        newKey(),
       );
       onSaved();
     } catch (err) {

@@ -21,7 +21,7 @@ import type {
   Snapshot,
 } from '@hsmart/contracts';
 import { LAB_PRIORITY_LABELS, PRESCRIPTION_STATUS_LABELS } from '@hsmart/contracts';
-import { api, describeError, post, put } from './api';
+import { api, describeError, newKey, post, put } from './api';
 import { Empty, ErrorNotice, Modal, Spinner, SubmitButton } from './components';
 
 const record = (n: number) => String(n).padStart(6, '0');
@@ -306,7 +306,7 @@ function NewLabOrderForm({ onClose, onSaved }: { onClose: () => void; onSaved: (
           notes: notes || null,
           items: items.filter((i) => i.testName.trim()),
         },
-        crypto.randomUUID(),
+        newKey(),
       );
       onSaved();
     } catch (err) {
@@ -770,7 +770,7 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
             .filter((i) => i.drugName.trim())
             .map((i) => ({ ...i, durationDays: i.durationDays ? Number(i.durationDays) : null })),
         },
-        crypto.randomUUID(),
+        newKey(),
       );
       onSaved();
     } catch (err) {
@@ -966,7 +966,7 @@ function DispenseConfirm({
     e.preventDefault();
     setBusy(true);
     try {
-      await post(`/pharmacy/prescriptions/${rx.id}/dispense`, {}, crypto.randomUUID());
+      await post(`/pharmacy/prescriptions/${rx.id}/dispense`, {}, newKey());
       onSaved();
     } catch (err) {
       setError(describeError(err));

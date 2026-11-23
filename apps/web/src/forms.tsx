@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Edit3, Search, Stethoscope } from 'lucide-react';
 import type { Admission, Bed, Patient, Snapshot } from '@hsmart/contracts';
-import { api, post, put, RequestError } from './api';
+import { api, newKey, post, put, RequestError } from './api';
 import { Empty, ErrorNotice, FieldError, Modal, Spinner, SubmitButton } from './components';
 
 function useMutation() {
@@ -19,7 +19,7 @@ function useMutation() {
     if (busy) return;
     const signature = JSON.stringify({ method, path, body });
     if (attempt.current.signature !== signature)
-      attempt.current = { signature, key: crypto.randomUUID() };
+      attempt.current = { signature, key: newKey() };
     setBusy(true);
     setError('');
     try {
