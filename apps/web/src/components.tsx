@@ -1,14 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import {
-  AlertCircle,
-  ArrowRight,
-  BedDouble,
-  CheckCircle2,
-  LoaderCircle,
-  SearchX,
-  X,
-} from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, LoaderCircle, SearchX, X } from 'lucide-react';
 
 export function Spinner() {
   return <LoaderCircle size={20} className="spin" aria-hidden="true" />;
@@ -147,7 +139,4 @@ export function SubmitButton({ busy, children }: { busy: boolean; children: Reac
       {busy ? 'Confirmando…' : children}
     </button>
   );
-}
-export function MiniBed() {
-  return <BedDouble size={23} aria-hidden="true" />;
 }

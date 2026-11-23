@@ -11,28 +11,41 @@ export function parse<T>(schema: z.ZodType<T>, value: unknown): T {
     });
   return result.data;
 }
+const uuidString = z
+  .string()
+  .trim()
+  .regex(
+    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/,
+    'Identificador inválido.',
+  );
 const name = z
   .string()
   .trim()
   .min(1, 'Este campo es obligatorio.')
   .max(100, 'Usa hasta 100 caracteres.');
-const birthDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Escribe una fecha válida.')
-  .refine((value) => {
-    const d = new Date(`${value}T00:00:00Z`);
-    return (
-      !Number.isNaN(d.getTime()) &&
-      d.toISOString().slice(0, 10) === value &&
-      value <= new Date().toISOString().slice(0, 10) &&
-      value >= '1880-01-01'
-    );
-  }, 'La fecha de nacimiento debe ser válida y no estar en el futuro.');
+const birthDate = z.preprocess(
+  (val) => (val === '' || val === undefined || val === null ? null : String(val).slice(0, 10)),
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Escribe una fecha válida.')
+    .refine((value) => {
+      const d = new Date(`${value}T00:00:00Z`);
+      const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+      return (
+        !Number.isNaN(d.getTime()) &&
+        d.toISOString().slice(0, 10) === value &&
+        value <= tomorrow &&
+        value >= '1880-01-01'
+      );
+    }, 'La fecha de nacimiento debe ser válida y no estar en el futuro.')
+    .nullable()
+    .default(null),
+);
 export const patientSchema = z
   .object({
     givenName: name,
     familyName: z.string().trim().max(100).default(''),
-    birthDate: birthDate.nullable().default(null),
+    birthDate,
     provisional: z.boolean().default(false),
   })
   .strict()
@@ -46,17 +59,187 @@ export const patientSchema = z
   });
 export const admissionSchema = z
   .object({
-    patientId: z.uuid(),
+    patientId: uuidString,
+    type: z.enum(['hospitalization', 'emergency', 'outpatient']),
+    service: z.enum(['Medicina interna', 'Cirugía general', 'Urgencias', 'Pediatría']),
+    critical: z.boolean().default(false),
+  })
+  .strict();
+export const updateAdmissionSchema = z
+  .object({
     type: z.enum(['hospitalization', 'emergency', 'outpatient']),
     service: z.enum(['Medicina interna', 'Cirugía general', 'Urgencias', 'Pediatría']),
     critical: z.boolean().default(false),
   })
   .strict();
 export const assignSchema = z
-  .object({ admissionId: z.uuid(), version: z.int().positive() })
+  .object({
+    admissionId: uuidString,
+    version: z.coerce.number().int().positive().default(1),
+  })
   .strict();
-export const versionSchema = z.object({ version: z.int().positive() }).strict();
+export const versionSchema = z
+  .object({ version: z.coerce.number().int().positive().default(1) })
+  .strict();
 export const loginSchema = z
   .object({ username: z.string().trim().min(1).max(100), password: z.string().min(1).max(256) })
   .strict();
-export const uuid = (value: unknown) => parse(z.uuid(), value);
+export const uuid = (value: unknown) => parse(uuidString, value);
+
+// ── Clinical, laboratory and pharmacy payloads ───────────────────────────────
+// These schemas accept exactly what the web forms send (optional fields may arrive
+// as '', null or absent) and only reject values the database cannot store or that
+// are clinically impossible, so invalid input yields a 400 instead of a SQL error.
+const required = (max: number) =>
+  z
+    .string('Este campo es obligatorio.')
+    .refine((value) => value.trim().length > 0, 'Este campo es obligatorio.')
+    .refine((value) => value.length <= max, `Usa hasta ${max} caracteres.`);
+const optionalText = (max: number) =>
+  z
+    .preprocess(
+      (value) => (typeof value === 'number' ? String(value) : (value ?? null)),
+      z.string().max(max, `Usa hasta ${max} caracteres.`).nullable(),
+    )
+    .transform((value) => value || null);
+const measure = (min: number, max: number, integer = false) =>
+  z
+    .preprocess(
+      (value) =>
+        value === '' || value === undefined || value === null
+          ? null
+          : typeof value === 'string'
+            ? Number(value)
+            : value,
+      (integer ? z.number().int('Usa un número entero.') : z.number('Escribe un número.'))
+        .min(min, `Escribe un valor entre ${min} y ${max}.`)
+        .max(max, `Escribe un valor entre ${min} y ${max}.`)
+        .nullable(),
+    )
+    .transform((value) => value ?? null);
+const optionalUuid = z
+  .preprocess(
+    (value) => (value === '' || value === undefined ? null : value),
+    uuidString.nullable(),
+  )
+  .transform((value) => value ?? null);
+
+export const noteSchema = z.object({
+  type: z.enum(
+    ['anamnesis', 'physical_exam', 'evolution', 'discharge_summary', 'emergency_note', 'procedure'],
+    'Selecciona un tipo de nota válido.',
+  ),
+  content: required(50_000),
+});
+export const vitalsSchema = z.object({
+  temperature: measure(0, 999.9),
+  heartRate: measure(0, 1000, true),
+  systolicBp: measure(0, 1000, true),
+  diastolicBp: measure(0, 1000, true),
+  respiratoryRate: measure(0, 1000, true),
+  oxygenSaturation: measure(0, 100),
+  weight: measure(0, 9999.99),
+  height: measure(0, 9999.9),
+  notes: optionalText(2000),
+});
+export const diagnosisSchema = z.object({
+  description: required(500),
+  code: optionalText(50),
+  type: z
+    .preprocess(
+      (value) => value || 'working',
+      z.enum(
+        ['working', 'confirmed', 'differential', 'discharge'],
+        'Tipo de diagnóstico inválido.',
+      ),
+    )
+    .default('working'),
+  isPrimary: z.boolean().nullish().transform(Boolean),
+});
+export const mediaEntitySchema = z.enum(
+  ['clinical_note', 'lab_result', 'patient'],
+  'Tipo de registro inválido.',
+);
+export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+export const mediaSchema = z.object({
+  filename: required(255),
+  mimeType: z
+    .string()
+    .max(255)
+    .nullish()
+    .transform((value) => value || ''),
+  sizeBytes: z.number().int().min(0).max(MAX_ATTACHMENT_BYTES, 'El archivo excede 8 MB.'),
+  dataUrl: z
+    .string('Selecciona un archivo.')
+    .startsWith('data:', 'El archivo no tiene un formato válido.')
+    // Base64 inflates the payload by 4/3; leave room for the data URL prefix.
+    .max(Math.ceil((MAX_ATTACHMENT_BYTES * 4) / 3) + 1024, 'El archivo excede 8 MB.'),
+  description: optionalText(500),
+});
+const triageFields = {
+  admissionId: optionalUuid,
+  level: z.coerce.number().int().min(1, 'Nivel 1 a 5.').max(5, 'Nivel 1 a 5.'),
+  chiefComplaint: required(500),
+  discriminator: required(500),
+  temperature: measure(0, 999.9),
+  heartRate: measure(0, 1000, true),
+  systolicBp: measure(0, 1000, true),
+  oxygenSaturation: measure(0, 100),
+  consciousness: z
+    .preprocess(
+      (value) => value || null,
+      z.enum(['alert', 'voice', 'pain', 'unresponsive'], 'Estado inválido.').nullable(),
+    )
+    .transform((value) => value ?? null),
+  notes: optionalText(2000),
+};
+export const triageSchema = z.object({ patientId: uuidString, ...triageFields });
+// Editing keeps the original patient and admission; the form still sends them.
+export const triageUpdateSchema = z.object({ patientId: uuidString.optional(), ...triageFields });
+export const labOrderSchema = z.object({
+  admissionId: uuidString,
+  priority: z
+    .preprocess(
+      (value) => value || 'routine',
+      z.enum(['routine', 'urgent', 'stat'], 'Prioridad inválida.'),
+    )
+    .default('routine'),
+  notes: optionalText(2000),
+  items: z
+    .array(
+      z.object({
+        testName: required(200),
+        testCode: optionalText(50),
+        sampleType: optionalText(100),
+      }),
+      'Agrega al menos un estudio.',
+    )
+    .min(1, 'Agrega al menos un estudio.')
+    .max(50, 'Usa hasta 50 estudios por orden.'),
+});
+export const labResultSchema = z.object({
+  resultValue: required(500),
+  resultUnit: optionalText(50),
+  referenceRange: optionalText(200),
+  isAbnormal: z.boolean().nullish().transform(Boolean),
+});
+export const prescriptionSchema = z.object({
+  admissionId: uuidString,
+  notes: optionalText(2000),
+  items: z
+    .array(
+      z.object({
+        drugName: required(200),
+        concentration: optionalText(100),
+        dose: required(100),
+        route: required(100),
+        frequency: required(100),
+        // 0 or empty means "not specified", as before.
+        durationDays: measure(0, 3650, true).transform((value) => value || null),
+        instructions: optionalText(1000),
+      }),
+      'Agrega al menos un medicamento.',
+    )
+    .min(1, 'Agrega al menos un medicamento.')
+    .max(50, 'Usa hasta 50 medicamentos por prescripción.'),
+});

@@ -2,19 +2,18 @@
 
 ## Entrega actual
 
-Se incluyen Dockerfiles, proxy Nginx y Compose con PostgreSQL. Compose arranca en modo de demostración para desarrollo. Esta entrega es una base ejecutable para evaluación; el despliegue hospitalario requiere completar los elementos siguientes.
+Esta entrega es una base ejecutable para evaluación; el despliegue hospitalario requiere completar los elementos siguientes.
 
 ## Preparar un entorno sin demostración
 
 1. Crear una base PostgreSQL nueva y sus respaldos, con acceso restringido.
 2. Definir `NODE_ENV=production`, `DEMO_MODE=false`, `DATABASE_MODE=postgres`, un `JWT_SECRET` aleatorio de al menos 32 caracteres y credenciales propias de base de datos.
-3. Configurar `COMPOSE_WEB_ORIGIN=https://dominio-del-hospital` y terminar TLS en un proxy o balanceador delante del servicio web. El proxy debe admitir WebSockets. La cookie Secure requiere HTTPS.
-4. Construir imágenes con `docker compose build` y levantar PostgreSQL con `docker compose up -d db`.
-5. Aplicar la migración con `docker compose run --rm --no-deps api npm run db:migrate`. Configurar `AUTO_MIGRATE=false` para el arranque habitual.
-6. Aprovisionar usuarios y catálogo mediante un proceso administrativo controlado. La consola de administración y la integración con el proveedor de identidad aún están pendientes; el seed de demostración no se utiliza para esto.
-7. Levantar API y web, comprobar `/api/health`, verificar acceso por rol, realizar una restauración de respaldo y ensayar el procedimiento de contingencia.
+3. Configurar `WEB_ORIGIN=https://dominio-del-hospital` y terminar TLS en un proxy o balanceador delante del servicio web. El proxy debe admitir WebSockets. La cookie Secure requiere HTTPS.
+4. Aprovisionar una instancia PostgreSQL, aplicar la migración con `npm run db:migrate` y configurar `AUTO_MIGRATE=false` para el arranque habitual.
+5. Aprovisionar usuarios y catálogo mediante un proceso administrativo controlado. La consola de administración y la integración con el proveedor de identidad aún están pendientes; el seed de demostración no se utiliza para esto.
+6. Levantar API y web, comprobar `/api/health`, verificar acceso por rol, realizar una restauración de respaldo y ensayar el procedimiento de contingencia.
 
-El Compose de desarrollo no incluye certificados, balanceador, alta disponibilidad ni aprovisionamiento de usuarios. El contenedor de API incluye herramientas de migración; una fase de endurecimiento reducirá las dependencias y la superficie de ejecución.
+El repositorio no incluye contenedores, certificados, balanceador, alta disponibilidad ni aprovisionamiento de usuarios; esos elementos deben definirse para el entorno de despliegue.
 
 ## Antes de producción
 

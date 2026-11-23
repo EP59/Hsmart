@@ -4,11 +4,13 @@ import { NestFactory } from '@nestjs/core';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { json, Request, Response, NextFunction } from 'express';
-import { allowedOrigins, settings } from './config';
+import { allowedOrigins, isAllowedOrigin, production, settings } from './config';
 import { Database } from './modules/database';
 import { AccessGuard, AuthService } from './modules/auth';
 import { HospitalService } from './modules/hospital';
 import { AuthController, HospitalController } from './modules/controllers';
+import { ClinicalService, LabService, PharmacyService } from './modules/clinical';
+import { ClinicalController, LabController, PharmacyController } from './modules/clinical-controllers';
 import { RealtimeGateway } from './modules/realtime';
 import { seed } from './seed';
 
@@ -25,13 +27,15 @@ class HumanErrorFilter implements ExceptionFilter {
       console.error('Error de operación:', error instanceof Error ? error.message : 'desconocido');
       res.status(500).json({
         message:
-          'No se pudo completar la operación. Tus datos capturados se conservaron; vuelve a intentarlo.',
+          !production && error instanceof Error
+            ? `No se pudo completar la operación: ${error.message}`
+            : 'No se pudo completar la operación. Tus datos capturados se conservaron; vuelve a intentarlo.',
       });
     }
   }
 }
 @Module({
-  controllers: [AuthController, HospitalController],
+  controllers: [AuthController, HospitalController, ClinicalController, LabController, PharmacyController],
   providers: [
     {
       provide: Database,
@@ -45,22 +49,29 @@ class HumanErrorFilter implements ExceptionFilter {
     AuthService,
     AccessGuard,
     HospitalService,
+    ClinicalService,
+    LabService,
+    PharmacyService,
     RealtimeGateway,
   ],
 })
-class AppModule {}
+class AppModule { }
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   app.use(helmet());
-  app.use(json({ limit: '64kb' }));
+  // Attachments up to 8 MB travel as base64 data URLs (~10.7 MB) inside JSON.
+  app.use(json({ limit: '12mb' }));
   app.use(cookieParser());
-  app.enableCors({ origin: allowedOrigins, credentials: true });
+  app.enableCors({
+    origin: !production ? true : allowedOrigins,
+    credentials: true,
+  });
   const attempts = new Map<string, { count: number; expires: number }>();
   app.use((req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Cache-Control', 'no-store');
     if (
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
-      !allowedOrigins.includes(req.headers.origin || '')
+      !isAllowedOrigin(req.headers.origin)
     ) {
       res.status(403).json({ message: 'El origen de la solicitud no está permitido.' });
       return;

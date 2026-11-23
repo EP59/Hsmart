@@ -1,6 +1,6 @@
 # Verificación de la primera entrega
 
-Este documento conserva el registro histórico de la primera entrega. Las suites automatizadas y Playwright se retiraron posteriormente al simplificar el proyecto; los resultados siguientes no representan pruebas ejecutables en la versión actual. La verificación actual usa `npm run typecheck`, `npm run build` y el recorrido manual del README.
+Este documento conserva el registro histórico de la primera entrega. Las suites automatizadas y Playwright se retiraron posteriormente al simplificar el proyecto; los resultados siguientes no representan pruebas ejecutables en la versión actual. La verificación actual usa `npm run typecheck`, `npm test` (pruebas de integración de la API sobre PGlite en memoria, en `apps/api/test`), `npm run build` y el recorrido manual del README.
 
 ## Entorno
 

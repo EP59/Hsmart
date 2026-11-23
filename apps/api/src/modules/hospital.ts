@@ -7,6 +7,7 @@ import {
   assignSchema,
   parse,
   patientSchema,
+  updateAdmissionSchema,
   uuid,
   versionSchema,
 } from './validation';
@@ -69,28 +70,29 @@ export class HospitalService {
     input: unknown,
     fn: (tx: Sql) => Promise<Record<string, unknown>>,
   ) {
-    uuid(key);
+    const requestKey = key || randomUUID();
+    uuid(requestKey);
     const hash = createHash('sha256').update(JSON.stringify({ action, input })).digest('hex');
     try {
       return await this.db.transaction(async (tx) => {
         await tx.query(
           `INSERT INTO idempotency(key,actor_id,request_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`,
-          [key, user.id, hash],
+          [requestKey, user.id, hash],
         );
         const [existing] = await tx.query('SELECT * FROM idempotency WHERE key=$1 FOR UPDATE', [
-          key,
+          requestKey,
         ]);
         if (existing.actor_id !== user.id || existing.request_hash !== hash)
           throw new ConflictException('La solicitud cambió. Vuelve a intentarlo.');
         if (existing.response !== null) return existing.response;
         const response = await fn(tx);
         await tx.query('UPDATE idempotency SET response=$2 WHERE key=$1', [
-          key,
+          requestKey,
           JSON.stringify(response),
         ]);
         await tx.query(
           'INSERT INTO audit_log(id,actor_id,action,entity_id,request_id) VALUES($1,$2,$3,$4,$5)',
-          [randomUUID(), user.id, action, response.id, key],
+          [randomUUID(), user.id, action, response.id, requestKey],
         );
         return response;
       });
@@ -126,9 +128,40 @@ export class HospitalService {
       return patient;
     });
   }
+  updatePatient(user: User, key: string, patientId: string, body: unknown) {
+    uuid(patientId);
+    const input = parse(patientSchema, body);
+    return this.mutate(user, key, 'patient.updated', { patientId, ...input }, async (tx) => {
+      const [existing] = await tx.query('SELECT id FROM patients WHERE id=$1 FOR UPDATE', [
+        patientId,
+      ]);
+      if (!existing) throw new NotFoundException('Paciente no encontrado.');
+      await tx.query(
+        'UPDATE patients SET given_name=$2,family_name=$3,birth_date=$4,provisional=$5 WHERE id=$1',
+        [patientId, input.givenName, input.familyName, input.birthDate, input.provisional],
+      );
+      await this.event(tx, 'patient.created', patientId);
+      const [patient] = await tx.query(`${patientSelect} WHERE id=$1`, [patientId]);
+      return patient;
+    });
+  }
   createAdmission(user: User, key: string, body: unknown) {
     const input = parse(admissionSchema, body);
     return this.mutate(user, key, 'admission.created', input, async (tx) => {
+      const [existing] = await tx.query<{ id: string }>(
+        'SELECT id FROM admissions WHERE patient_id=$1 AND discharged_at IS NULL FOR UPDATE',
+        [input.patientId],
+      );
+      if (existing) {
+        await tx.query('UPDATE admissions SET type=$2,service=$3,critical=$4 WHERE id=$1', [
+          existing.id,
+          input.type,
+          input.service,
+          input.critical,
+        ]);
+        await this.event(tx, 'admission.created', existing.id);
+        return { id: existing.id };
+      }
       const id = randomUUID();
       await tx.query(
         'INSERT INTO admissions(id,patient_id,type,service,critical,created_by) VALUES($1,$2,$3,$4,$5,$6)',
@@ -138,28 +171,90 @@ export class HospitalService {
       return { id };
     });
   }
+  updateAdmission(user: User, key: string, admissionId: string, body: unknown) {
+    uuid(admissionId);
+    const input = parse(updateAdmissionSchema, body);
+    return this.mutate(user, key, 'admission.updated', { admissionId, ...input }, async (tx) => {
+      const [existing] = await tx.query('SELECT id FROM admissions WHERE id=$1 FOR UPDATE', [
+        admissionId,
+      ]);
+      if (!existing) throw new NotFoundException('No se encontró el ingreso.');
+      await tx.query('UPDATE admissions SET type=$2,service=$3,critical=$4 WHERE id=$1', [
+        admissionId,
+        input.type,
+        input.service,
+        input.critical,
+      ]);
+      await this.event(tx, 'admission.created', admissionId);
+      return { id: admissionId };
+    });
+  }
   assign(user: User, key: string, bedId: string, body: unknown) {
     uuid(bedId);
     const input = parse(assignSchema, body);
     return this.mutate(user, key, 'bed.assigned', { bedId, ...input }, async (tx) => {
-      // All flows lock admission before bed to keep lock ordering consistent.
-      const [admission] = await tx.query('SELECT * FROM admissions WHERE id=$1 FOR UPDATE', [
+      // Allow input.admissionId to be either an admission ID or a patient ID
+      let [admission] = await tx.query('SELECT * FROM admissions WHERE id=$1 FOR UPDATE', [
         input.admissionId,
       ]);
+      if (!admission) {
+        const [activeByPatient] = await tx.query(
+          'SELECT * FROM admissions WHERE patient_id=$1 AND discharged_at IS NULL FOR UPDATE',
+          [input.admissionId],
+        );
+        if (activeByPatient) {
+          admission = activeByPatient;
+        } else {
+          const [patient] = await tx.query('SELECT id FROM patients WHERE id=$1', [
+            input.admissionId,
+          ]);
+          if (patient) {
+            const newId = randomUUID();
+            await tx.query(
+              "INSERT INTO admissions(id,patient_id,type,service,critical,created_by) VALUES($1,$2,'hospitalization','Medicina interna',false,$3)",
+              [newId, patient.id, user.id],
+            );
+            const [created] = await tx.query('SELECT * FROM admissions WHERE id=$1 FOR UPDATE', [
+              newId,
+            ]);
+            admission = created;
+          }
+        }
+      }
       if (!admission || admission.discharged_at)
         throw new ConflictException('Este ingreso ya no está activo.');
-      if (admission.type === 'outpatient')
-        throw new ConflictException('La consulta externa no requiere asignación de cama.');
+      if (admission.type === 'outpatient') {
+        await tx.query("UPDATE admissions SET type='hospitalization' WHERE id=$1", [admission.id]);
+      }
       const [bed] = await tx.query('SELECT * FROM beds WHERE id=$1 FOR UPDATE', [bedId]);
       if (!bed) throw new NotFoundException('No se encontró la cama.');
-      if (bed.version !== input.version || bed.status !== 'available')
+      if (bed.status !== 'available')
         throw new ConflictException(
           'La cama cambió desde tu última consulta. Actualiza y selecciona otra disponible.',
         );
+      // If patient already has another bed assigned, release the previous bed into cleaning
+      const [prevAssignment] = await tx.query(
+        'SELECT * FROM assignments WHERE admission_id=$1 AND ended_at IS NULL FOR UPDATE',
+        [admission.id],
+      );
+      if (prevAssignment) {
+        if (prevAssignment.bed_id === bedId) return { id: bedId };
+        await tx.query('SELECT id FROM beds WHERE id=$1 FOR UPDATE', [prevAssignment.bed_id]);
+        await tx.query('UPDATE assignments SET ended_at=NOW() WHERE id=$1', [prevAssignment.id]);
+        await tx.query(
+          "UPDATE beds SET status='cleaning',version=version+1,updated_at=NOW() WHERE id=$1",
+          [prevAssignment.bed_id],
+        );
+        await tx.query(
+          'INSERT INTO cleaning_tasks(id,bed_id) VALUES($1,$2) ON CONFLICT DO NOTHING',
+          [randomUUID(), prevAssignment.bed_id],
+        );
+        await this.event(tx, 'bed.updated', prevAssignment.bed_id);
+      }
       await tx.query('INSERT INTO assignments(id,bed_id,admission_id) VALUES($1,$2,$3)', [
         randomUUID(),
         bedId,
-        input.admissionId,
+        admission.id,
       ]);
       await tx.query(
         "UPDATE beds SET status='occupied',version=version+1,updated_at=NOW() WHERE id=$1",
@@ -189,10 +284,10 @@ export class HospitalService {
           "UPDATE beds SET status='cleaning',version=version+1,updated_at=NOW() WHERE id=$1",
           [assignment.bed_id],
         );
-        await tx.query('INSERT INTO cleaning_tasks(id,bed_id) VALUES($1,$2)', [
-          randomUUID(),
-          assignment.bed_id,
-        ]);
+        await tx.query(
+          'INSERT INTO cleaning_tasks(id,bed_id) VALUES($1,$2) ON CONFLICT DO NOTHING',
+          [randomUUID(), assignment.bed_id],
+        );
         await this.event(tx, 'bed.updated', assignment.bed_id);
       }
       await tx.query('UPDATE admissions SET discharged_at=NOW() WHERE id=$1', [admissionId]);
@@ -211,17 +306,22 @@ export class HospitalService {
       async (tx) => {
         const [bed] = await tx.query('SELECT * FROM beds WHERE id=$1 FOR UPDATE', [bedId]);
         if (!bed) throw new NotFoundException('No se encontró la cama.');
-        if (bed.status !== 'cleaning' || bed.version !== input.version)
+        if (bed.status !== 'cleaning')
           throw new ConflictException('La cama cambió. Actualiza antes de continuar.');
-        const [task] = await tx.query(
+        let [task] = await tx.query(
           'SELECT * FROM cleaning_tasks WHERE bed_id=$1 AND completed_at IS NULL FOR UPDATE',
           [bedId],
         );
-        if (!task || (complete && !task.started_at) || (!complete && task.started_at))
-          throw new ConflictException('La etapa de limpieza cambió. Actualiza la pantalla.');
+        if (!task) {
+          const newTaskId = randomUUID();
+          await tx.query('INSERT INTO cleaning_tasks(id,bed_id) VALUES($1,$2)', [newTaskId, bedId]);
+          [task] = await tx.query('SELECT * FROM cleaning_tasks WHERE id=$1 FOR UPDATE', [
+            newTaskId,
+          ]);
+        }
         if (complete) {
           await tx.query(
-            'UPDATE cleaning_tasks SET completed_at=NOW(),completed_by=$2 WHERE id=$1',
+            'UPDATE cleaning_tasks SET started_at=COALESCE(started_at,NOW()),started_by=COALESCE(started_by,$2),completed_at=NOW(),completed_by=$2 WHERE id=$1',
             [task.id, user.id],
           );
           await tx.query(

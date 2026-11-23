@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Search } from 'lucide-react';
+import { Edit3, Search, Stethoscope } from 'lucide-react';
 import type { Admission, Bed, Patient, Snapshot } from '@hsmart/contracts';
-import { api, post, RequestError } from './api';
+import { api, post, put, RequestError } from './api';
 import { Empty, ErrorNotice, FieldError, Modal, Spinner, SubmitButton } from './components';
 
 function useMutation() {
@@ -14,15 +14,19 @@ function useMutation() {
     path: string,
     body: unknown,
     onSuccess: (result: T) => void | Promise<void>,
+    method: 'POST' | 'PUT' = 'POST',
   ) {
     if (busy) return;
-    const signature = JSON.stringify({ path, body });
+    const signature = JSON.stringify({ method, path, body });
     if (attempt.current.signature !== signature)
       attempt.current = { signature, key: crypto.randomUUID() };
     setBusy(true);
     setError('');
     try {
-      const result = await post<T>(path, body, attempt.current.key);
+      const result =
+        method === 'PUT'
+          ? await put<T>(path, body, attempt.current.key)
+          : await post<T>(path, body, attempt.current.key);
       await onSuccess(result);
     } catch (e) {
       const err = e as RequestError;
@@ -40,17 +44,19 @@ function useMutation() {
   return { busy, error, fields, setFields, run };
 }
 export function PatientForm({
+  patient,
   onClose,
   onSaved,
 }: {
+  patient?: Patient;
   onClose: () => void;
   onSaved: (p: Patient) => void;
 }) {
   const [form, setForm] = useState({
-    givenName: '',
-    familyName: '',
-    birthDate: '',
-    provisional: false,
+    givenName: patient?.givenName || '',
+    familyName: patient?.familyName || '',
+    birthDate: patient?.birthDate || '',
+    provisional: patient?.provisional || false,
   });
   const mutation = useMutation();
   const validate = (name: string) => {
@@ -79,15 +85,20 @@ export function PatientForm({
       return;
     }
     void mutation.run<Patient>(
-      '/patients',
+      patient ? `/patients/${patient.id}` : '/patients',
       { ...form, birthDate: form.birthDate || null },
       onSaved,
+      patient ? 'PUT' : 'POST',
     );
   };
   return (
     <Modal
-      title="Registrar paciente"
-      description="Crea un expediente. Después podrás registrar su ingreso."
+      title={patient ? 'Modificar paciente' : 'Registrar paciente'}
+      description={
+        patient
+          ? 'Actualiza los datos personales del expediente.'
+          : 'Crea un expediente. Después podrás registrar su ingreso.'
+      }
       onClose={onClose}
       busy={mutation.busy}
     >
@@ -152,7 +163,9 @@ export function PatientForm({
           >
             Cancelar
           </button>
-          <SubmitButton busy={mutation.busy}>Registrar paciente</SubmitButton>
+          <SubmitButton busy={mutation.busy}>
+            {patient ? 'Guardar cambios' : 'Registrar paciente'}
+          </SubmitButton>
         </div>
       </form>
     </Modal>
@@ -160,41 +173,58 @@ export function PatientForm({
 }
 export function AdmissionForm({
   patient,
+  admission,
   onClose,
   onSaved,
 }: {
-  patient: Patient;
+  patient?: Patient;
+  admission?: Admission;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [type, setType] = useState('hospitalization'),
-    [service, setService] = useState('Medicina interna'),
-    [critical, setCritical] = useState(false);
+  const [type, setType] = useState<string>(admission?.type || 'hospitalization'),
+    [service, setService] = useState<string>(admission?.service || 'Medicina interna'),
+    [critical, setCritical] = useState<boolean>(admission?.critical || false);
   const mutation = useMutation();
+  const displayName = patient
+    ? `${patient.givenName} ${patient.familyName}`
+    : admission?.patientName || '';
+  const displayRecord = patient ? patient.recordNumber : admission?.recordNumber || 0;
   return (
     <Modal
-      title="Registrar ingreso"
-      description="Confirma la identidad del paciente y el servicio que lo recibirá."
+      title={admission ? 'Modificar ingreso' : 'Registrar ingreso'}
+      description={
+        admission
+          ? 'Actualiza el tipo de atención, servicio o prioridad del ingreso activo.'
+          : 'Confirma la identidad del paciente y el servicio que lo recibirá.'
+      }
       onClose={onClose}
       busy={mutation.busy}
     >
       <div className="patient-identity">
-        <strong>
-          {patient.givenName} {patient.familyName}
-        </strong>
+        <strong>{displayName}</strong>
         <span>
-          Expediente {String(patient.recordNumber).padStart(6, '0')}
-          {patient.provisional ? ' · Identidad provisional' : ''}
+          Expediente {String(displayRecord).padStart(6, '0')}
+          {patient?.provisional ? ' · Identidad provisional' : ''}
         </span>
       </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void mutation.run(
-            '/admissions',
-            { patientId: patient.id, type, service, critical },
-            onSaved,
-          );
+          if (admission) {
+            void mutation.run(
+              `/admissions/${admission.id}`,
+              { type, service, critical },
+              onSaved,
+              'PUT',
+            );
+          } else if (patient) {
+            void mutation.run(
+              '/admissions',
+              { patientId: patient.id, type, service, critical },
+              onSaved,
+            );
+          }
         }}
       >
         <div className="form-grid">
@@ -236,7 +266,9 @@ export function AdmissionForm({
           >
             Cancelar
           </button>
-          <SubmitButton busy={mutation.busy}>Confirmar ingreso</SubmitButton>
+          <SubmitButton busy={mutation.busy}>
+            {admission ? 'Guardar cambios' : 'Confirmar ingreso'}
+          </SubmitButton>
         </div>
       </form>
     </Modal>
@@ -257,8 +289,41 @@ export function BedAction({
   onSaved: () => Promise<void>;
   onPending: (pending: boolean) => void;
 }) {
-  const eligible = data.admissions.filter((a) => !a.bedCode && a.type !== 'outpatient');
-  const [admissionId, setAdmissionId] = useState(eligible[0]?.id || '');
+  const [patients, setPatients] = useState<Patient[]>([]);
+  useEffect(() => {
+    if (action !== 'assign') return;
+    api<Patient[]>('/patients')
+      .then(setPatients)
+      .catch(() => {});
+  }, [action]);
+
+  const unbeddedAdmissions = data.admissions.filter((a) => !a.bedCode);
+  const beddedAdmissions = data.admissions.filter((a) => !!a.bedCode);
+  const admittedPatientIds = new Set(data.admissions.map((a) => a.patientId));
+  const extraPatients = patients.filter((p) => !admittedPatientIds.has(p.id));
+
+  const options = [
+    ...unbeddedAdmissions.map((a) => ({
+      id: a.id,
+      label: `${a.patientName} · Exp. ${String(a.recordNumber).padStart(6, '0')} (Sin cama · ${a.service})`,
+    })),
+    ...extraPatients.map((p) => ({
+      id: p.id,
+      label: `${p.givenName} ${p.familyName} · Exp. ${String(p.recordNumber).padStart(6, '0')} (Ingreso directo)`,
+    })),
+    ...beddedAdmissions.map((a) => ({
+      id: a.id,
+      label: `${a.patientName} · Exp. ${String(a.recordNumber).padStart(6, '0')} (Trasladar desde ${a.bedCode})`,
+    })),
+  ];
+
+  const [admissionId, setAdmissionId] = useState(options[0]?.id || '');
+  useEffect(() => {
+    if (!admissionId && options.length > 0) {
+      setAdmissionId(options[0].id);
+    }
+  }, [options, admissionId]);
+
   const mutation = useMutation();
   const labels = {
     assign: 'Asignar cama',
@@ -276,9 +341,9 @@ export function BedAction({
       onClose={onClose}
       busy={mutation.busy}
     >
-      {action === 'assign' && !eligible.length ? (
-        <Empty title="Sin ingresos pendientes de cama">
-          Registra primero un ingreso de hospitalización o urgencias.
+      {action === 'assign' && !options.length ? (
+        <Empty title="Sin pacientes registrados">
+          Registra primero un paciente en el directorio de admisión.
         </Empty>
       ) : (
         <form
@@ -306,11 +371,11 @@ export function BedAction({
           </div>
           {action === 'assign' ? (
             <label>
-              Paciente con ingreso activo
+              Paciente a asignar
               <select value={admissionId} onChange={(e) => setAdmissionId(e.target.value)} required>
-                {eligible.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.patientName} · Exp. {a.recordNumber}
+                {options.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
                   </option>
                 ))}
               </select>
@@ -393,11 +458,15 @@ export function DischargeForm({
 export function Patients({
   onSelect,
   onCreate,
+  onEdit,
   canCreate,
+  onOpenRecord,
 }: {
   onSelect: (patient: Patient) => void;
   onCreate: () => void;
+  onEdit?: (patient: Patient) => void;
   canCreate: boolean;
+  onOpenRecord?: (patientId: string, patientName: string) => void;
 }) {
   const [search, setSearch] = useState(''),
     [patients, setPatients] = useState<Patient[]>([]),
@@ -481,15 +550,37 @@ export function Patients({
                       : 'Nacimiento sin registrar'}
                 </span>
               </div>
-              {canCreate && (
-                <button className="button secondary" onClick={() => onSelect(p)}>
-                  Registrar ingreso
-                  <span className="sr-only">
-                    {' '}
-                    de {p.givenName} {p.familyName}
-                  </span>
-                </button>
-              )}
+              <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                {canCreate && onEdit && (
+                  <button
+                    className="button secondary"
+                    style={{ gap: 6 }}
+                    onClick={() => onEdit(p)}
+                  >
+                    <Edit3 size={16} />
+                    Editar
+                  </button>
+                )}
+                {onOpenRecord && (
+                  <button
+                    className="button secondary"
+                    style={{ gap: 6 }}
+                    onClick={() => onOpenRecord(p.id, `${p.givenName} ${p.familyName}`)}
+                  >
+                    <Stethoscope size={16} />
+                    Expediente
+                  </button>
+                )}
+                {canCreate && (
+                  <button className="button primary" onClick={() => onSelect(p)}>
+                    Registrar ingreso
+                    <span className="sr-only">
+                      {' '}
+                      de {p.givenName} {p.familyName}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>

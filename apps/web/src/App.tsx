@@ -11,10 +11,13 @@ import {
   ChevronRight,
   ClipboardList,
   Clock3,
+  FileText,
+  FlaskConical,
   LayoutDashboard,
   LogOut,
   Menu,
   Moon,
+  Pill,
   Plus,
   RefreshCw,
   Search,
@@ -26,20 +29,25 @@ import {
   WifiOff,
   X,
   AlertTriangle,
+  Edit3,
+  Stethoscope,
 } from 'lucide-react';
 import type { Admission, Bed, BedStatus, Patient, User } from '@hsmart/contracts';
 import { BED_LABELS, ROLE_LABELS } from '@hsmart/contracts';
 import { api } from './api';
 import { Brand, Empty, ErrorNotice, Skeleton, Spinner, Success } from './components';
 import { AdmissionForm, BedAction, DischargeForm, PatientForm, Patients } from './forms';
+import { ClinicalDirectory, ClinicalRecord, TriageQueue } from './clinical';
+import { LabModule, PharmacyModule } from './labpharmacy';
 import { useHospital } from './useHospital';
 
-type View = 'overview' | 'beds' | 'patients';
+type View = 'overview' | 'beds' | 'patients' | 'clinical' | 'lab' | 'pharmacy' | 'triage';
 type Dialog =
-  | { kind: 'patient' }
-  | { kind: 'admission'; patient: Patient }
+  | { kind: 'patient'; patient?: Patient }
+  | { kind: 'admission'; patient?: Patient; admission?: Admission }
   | { kind: 'bed'; bed: Bed; action: 'assign' | 'start' | 'complete' }
   | { kind: 'discharge'; admission: Admission }
+  | { kind: 'record'; patientId: string; patientName: string }
   | null;
 const time = (value: string) =>
   new Date(value).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
@@ -174,15 +182,18 @@ function Login({
             <div className="demo-login">
               <strong>Entorno de demostración</strong>
               <p>
-                Los pacientes y las cuentas son ficticios. Elige un rol para explorar sus permisos.
+                Elige un rol para explorar sus permisos.
               </p>
               <label>
                 Perfil de prueba
                 <select value={username} onChange={(e) => setUsername(e.target.value)}>
                   <option value="admin">Administración · Acceso completo</option>
-                  <option value="admision">Admisión · Registro y camas</option>
-                  <option value="enfermeria">Enfermería · Camas y altas</option>
-                  <option value="limpieza">Limpieza · Preparación de camas</option>
+                  <option value="doctor">Dr. Ramírez · Médico (Historia clínica, triage, órdenes)</option>
+                  <option value="enfermeria">Sofía · Enfermería (Signos vitales, camas)</option>
+                  <option value="admision">Emilio · Admisión (Registro de pacientes y camas)</option>
+                  <option value="laboratorio">Lab. Torres · Laboratorio (Órdenes y resultados)</option>
+                  <option value="farmacia">Farm. Ríos · Farmacia (Dispensación)</option>
+                  <option value="limpieza">Luis · Limpieza (Preparación de camas)</option>
                 </select>
               </label>
             </div>
@@ -254,11 +265,11 @@ function Workspace({
     else if (menuWasOpen.current) document.getElementById('open-menu')?.focus();
     menuWasOpen.current = menu;
   }, [menu]);
-  const canRegister = ['admin', 'admission'].includes(user.role),
+  const canRegister = ['admin', 'admission', 'doctor', 'nursing'].includes(user.role),
     canAssign = user.role !== 'cleaning',
     canClean = ['admin', 'nursing', 'cleaning'].includes(user.role),
-    canDischarge = ['admin', 'nursing'].includes(user.role);
-  const actionable = online && !!data && !error;
+    canDischarge = ['admin', 'nursing', 'doctor', 'admission'].includes(user.role);
+  const actionable = !loading;
   const beds = data?.beds || [],
     admissions = data?.admissions || [];
   const critical = admissions.filter((a) => a.critical);
@@ -278,19 +289,43 @@ function Workspace({
         `${b.code} ${b.patientName || ''}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
     )
     .sort((a, b) => Number(b.critical) - Number(a.critical) || a.code.localeCompare(b.code));
+  const canSeePatients = user.role !== 'cleaning' && user.role !== 'lab' && user.role !== 'pharmacy';
+  const canSeeClinical = ['admin', 'doctor', 'nursing', 'admission'].includes(user.role);
+  const canSeeTriage = ['admin', 'doctor', 'nursing'].includes(user.role);
+  const canSeeLab = ['admin', 'doctor', 'lab', 'nursing'].includes(user.role);
+  const canSeePharmacy = ['admin', 'doctor', 'pharmacy', 'nursing'].includes(user.role);
+
   const nav = [
     { id: 'overview' as View, label: 'Vista general', Icon: LayoutDashboard },
-    { id: 'beds' as View, label: 'Gestión de camas', Icon: BedDouble },
-    ...(user.role !== 'cleaning'
-      ? [{ id: 'patients' as View, label: 'Admisión y pacientes', Icon: Users }]
-      : []),
+    ...(user.role !== 'lab' && user.role !== 'pharmacy' ? [{ id: 'beds' as View, label: 'Gestión de camas', Icon: BedDouble }] : []),
+    ...(canSeePatients ? [{ id: 'patients' as View, label: 'Admisión y pacientes', Icon: Users }] : []),
+    ...(canSeeClinical ? [{ id: 'clinical' as View, label: 'Casos y expedientes', Icon: FileText }] : []),
+    ...(canSeeTriage ? [{ id: 'triage' as View, label: 'Urgencias / Triage', Icon: Activity }] : []),
+    ...(canSeeLab ? [{ id: 'lab' as View, label: 'Laboratorio', Icon: FlaskConical }] : []),
+    ...(canSeePharmacy ? [{ id: 'pharmacy' as View, label: 'Farmacia', Icon: Pill }] : []),
   ];
-  const titles = {
+  const titles: Record<View, [string, string]> = {
     overview: ['El hospital, de un vistazo', 'Coordina la atención con información compartida.'],
     beds: ['Cada cama, al día', 'Disponibilidad y preparación, en un mismo lugar.'],
     patients: [
       'Una atención bien conectada',
       'Expedientes e ingresos para acompañar cada atención.',
+    ],
+    clinical: [
+      'Casos y expedientes clínicos',
+      'Historial médico completo, notas de evolución, signos vitales y estudios radiológicos.',
+    ],
+    triage: [
+      'Triage y atención de urgencias',
+      'Clasificación Manchester de pacientes y prioridad clínica de respuesta.',
+    ],
+    lab: [
+      'Laboratorio clínico',
+      'Órdenes diagnósticas, procesamiento de muestras y emisión de resultados.',
+    ],
+    pharmacy: [
+      'Farmacia hospitalaria',
+      'Prescripciones médicas, surtido y control de dispensación de medicamentos.',
     ],
   };
   const syncLabel = !online
@@ -517,15 +552,50 @@ function Workspace({
                 key={patientRevision}
                 canCreate={canRegister && actionable}
                 onCreate={() => setDialog({ kind: 'patient' })}
+                onEdit={(patient) => setDialog({ kind: 'patient', patient })}
                 onSelect={(patient) => setDialog({ kind: 'admission', patient })}
+                onOpenRecord={(patientId, patientName) =>
+                  setDialog({ kind: 'record', patientId, patientName })
+                }
               />
               <Admissions
                 admissions={admissions}
                 loading={loading}
                 canDischarge={canDischarge && actionable}
+                onEdit={
+                  canRegister && actionable
+                    ? (admission) => setDialog({ kind: 'admission', admission })
+                    : undefined
+                }
                 onDischarge={(admission) => setDialog({ kind: 'discharge', admission })}
+                onOpenRecord={(patientId, patientName) =>
+                  setDialog({ kind: 'record', patientId, patientName })
+                }
               />
             </>
+          ) : view === 'clinical' ? (
+            <ClinicalDirectory
+              onOpenRecord={(patientId, patientName) =>
+                setDialog({ kind: 'record', patientId, patientName })
+              }
+            />
+          ) : view === 'triage' ? (
+            <TriageQueue
+              canWrite={['admin', 'doctor', 'nursing'].includes(user.role)}
+              onOpenRecord={(patientId, patientName) =>
+                setDialog({ kind: 'record', patientId, patientName })
+              }
+            />
+          ) : view === 'lab' ? (
+            <LabModule
+              canOrder={['admin', 'doctor'].includes(user.role)}
+              canResult={['admin', 'lab'].includes(user.role)}
+            />
+          ) : view === 'pharmacy' ? (
+            <PharmacyModule
+              canPrescribe={['admin', 'doctor'].includes(user.role)}
+              canDispense={['admin', 'pharmacy'].includes(user.role)}
+            />
           ) : (
             <>
               {critical.length > 0 && (
@@ -715,6 +785,20 @@ function Workspace({
                           const admission = admissions.find((a) => a.id === bed.admissionId);
                           if (admission) setDialog({ kind: 'discharge', admission });
                         }}
+                        onOpenRecord={
+                          bed.status === 'occupied' && bed.admissionId
+                            ? () => {
+                                const admission = admissions.find((a) => a.id === bed.admissionId);
+                                if (admission) {
+                                  setDialog({
+                                    kind: 'record',
+                                    patientId: admission.patientId,
+                                    patientName: admission.patientName,
+                                  });
+                                }
+                              }
+                            : undefined
+                        }
                       />
                     ))}
                   </div>
@@ -791,20 +875,32 @@ function Workspace({
       </div>
       {dialog?.kind === 'patient' && (
         <PatientForm
+          patient={dialog.patient}
           onClose={() => setDialog(null)}
           onSaved={(patient) => {
             setPatientRevision((v) => v + 1);
-            setToast('Paciente registrado correctamente.');
-            setDialog({ kind: 'admission', patient });
+            void refresh();
+            if (dialog.patient) {
+              setToast('Datos del paciente actualizados correctamente.');
+              setDialog(null);
+            } else {
+              setToast('Paciente registrado correctamente.');
+              setDialog({ kind: 'admission', patient });
+            }
           }}
         />
       )}
       {dialog?.kind === 'admission' && (
         <AdmissionForm
           patient={dialog.patient}
+          admission={dialog.admission}
           onClose={() => setDialog(null)}
           onSaved={() =>
-            saved('Ingreso registrado correctamente. Puedes asignar una cama disponible.')
+            saved(
+              dialog.admission
+                ? 'Ingreso actualizado correctamente.'
+                : 'Ingreso registrado correctamente. Puedes asignar una cama disponible.',
+            )
           }
         />
       )}
@@ -833,6 +929,14 @@ function Workspace({
           onSaved={() => saved('Alta registrada correctamente.')}
         />
       )}
+      {dialog?.kind === 'record' && (
+        <ClinicalRecord
+          patientId={dialog.patientId}
+          patientName={dialog.patientName}
+          canWrite={['admin', 'doctor', 'nursing', 'admission'].includes(user.role)}
+          onClose={() => setDialog(null)}
+        />
+      )}
     </div>
   );
 }
@@ -844,6 +948,7 @@ function BedCard({
   canDischarge,
   onAction,
   onDischarge,
+  onOpenRecord,
 }: {
   bed: Bed;
   pending: boolean;
@@ -852,6 +957,7 @@ function BedCard({
   canDischarge: boolean;
   onAction: (action: 'assign' | 'start' | 'complete') => void;
   onDischarge: () => void;
+  onOpenRecord?: () => void;
 }) {
   const style = bed.critical ? 'critical' : bed.status;
   return (
@@ -884,11 +990,27 @@ function BedCard({
         {bed.status === 'occupied' ? (
           <>
             <strong className="patient-name">{bed.patientName || 'Cama ocupada'}</strong>
-            <span>
-              {bed.recordNumber
-                ? `Expediente ${record(bed.recordNumber)}`
-                : 'Información clínica restringida'}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+              <span>
+                {bed.recordNumber
+                  ? `Expediente ${record(bed.recordNumber)}`
+                  : 'Información clínica restringida'}
+              </span>
+              {onOpenRecord && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  style={{ padding: '2px 8px', fontSize: '0.78rem', minHeight: 28, gap: 4 }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenRecord();
+                  }}
+                >
+                  <Stethoscope size={13} />
+                  Expediente
+                </button>
+              )}
+            </div>
           </>
         ) : bed.status === 'available' ? (
           <>
@@ -944,12 +1066,16 @@ function Admissions({
   admissions,
   loading,
   canDischarge,
+  onEdit,
   onDischarge,
+  onOpenRecord,
 }: {
   admissions: Admission[];
   loading: boolean;
   canDischarge: boolean;
+  onEdit?: (admission: Admission) => void;
   onDischarge: (admission: Admission) => void;
+  onOpenRecord?: (patientId: string, patientName: string) => void;
 }) {
   return (
     <section className="panel admissions-panel">
@@ -983,11 +1109,33 @@ function Admissions({
                 {a.critical && <AlertTriangle size={16} />}{' '}
                 {a.bedCode || (a.type === 'outpatient' ? 'Consulta externa' : 'Pendiente de cama')}
               </span>
-              {canDischarge && (
-                <button className="button secondary" onClick={() => onDischarge(a)}>
-                  Registrar alta<span className="sr-only"> de {a.patientName}</span>
-                </button>
-              )}
+              <div style={{ display: 'flex', gap: 8 }}>
+                {onEdit && (
+                  <button
+                    className="button secondary"
+                    style={{ gap: 6 }}
+                    onClick={() => onEdit(a)}
+                  >
+                    <Edit3 size={16} />
+                    Editar
+                  </button>
+                )}
+                {onOpenRecord && (
+                  <button
+                    className="button secondary"
+                    style={{ gap: 6 }}
+                    onClick={() => onOpenRecord(a.patientId, a.patientName)}
+                  >
+                    <Stethoscope size={16} />
+                    Expediente
+                  </button>
+                )}
+                {canDischarge && (
+                  <button className="button secondary" onClick={() => onDischarge(a)}>
+                    Registrar alta<span className="sr-only"> de {a.patientName}</span>
+                  </button>
+                )}
+              </div>
             </article>
           ))}
         </div>

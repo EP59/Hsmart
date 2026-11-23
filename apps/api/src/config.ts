@@ -49,3 +49,26 @@ if (!production) {
     }
   }
 }
+
+export function isAllowedOrigin(origin?: string): boolean {
+  if (!origin) return !production;
+  if (allowedOrigins.includes(origin)) return true;
+  if (!production) {
+    try {
+      const url = new URL(origin);
+      if (
+        url.hostname === 'localhost' ||
+        url.hostname === '127.0.0.1' ||
+        url.hostname === '[::1]' ||
+        url.hostname.startsWith('192.168.') ||
+        url.hostname.startsWith('10.') ||
+        /^172\.(1[6-9]|2\d|3[0-1])\./.test(url.hostname)
+      ) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}

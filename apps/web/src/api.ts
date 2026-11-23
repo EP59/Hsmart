@@ -8,6 +8,13 @@ export class RequestError extends Error {
     super(details.message);
   }
 }
+/** User-facing text for a failed request, including field-level validation details. */
+export function describeError(error: unknown): string {
+  const err = error as Partial<RequestError>;
+  const fields = [...new Set(Object.values(err.details?.fields || {}).filter(Boolean))];
+  const message = err.message || 'No se pudo completar la operación.';
+  return fields.length ? `${message} ${fields.join(' ')}` : message;
+}
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -36,6 +43,13 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 export function post<T>(path: string, body: unknown, key: string) {
   return api<T>(path, {
     method: 'POST',
+    body: JSON.stringify(body),
+    headers: { 'Idempotency-Key': key },
+  });
+}
+export function put<T>(path: string, body: unknown, key: string = crypto.randomUUID()) {
+  return api<T>(path, {
+    method: 'PUT',
     body: JSON.stringify(body),
     headers: { 'Idempotency-Key': key },
   });

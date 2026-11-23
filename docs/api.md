@@ -1,6 +1,8 @@
 # Contrato HTTP inicial
 
-Base: `/api`. Todas las respuestas son JSON. Las rutas de negocio requieren la cookie `hsmart_session`. Todas las solicitudes POST requieren el encabezado `Origin` igual a `WEB_ORIGIN`. Los comandos de dominio también requieren `Idempotency-Key`, un UUID nuevo por operación lógica.
+Base: `/api`. Todas las respuestas son JSON. Las rutas de negocio requieren la cookie `hsmart_session`. Las solicitudes POST, PUT, PATCH y DELETE requieren un encabezado `Origin` permitido (`WEB_ORIGIN`; en desarrollo también localhost y la red local). Los comandos de camas, pacientes e ingresos requieren `Idempotency-Key`, un UUID nuevo por operación lógica.
+
+Roles: `admin`, `admission`, `nursing`, `cleaning`, `doctor`, `lab`, `pharmacy`.
 
 | Método | Ruta                          | Acceso                                               |
 | ------ | ----------------------------- | ---------------------------------------------------- |
@@ -10,13 +12,31 @@ Base: `/api`. Todas las respuestas son JSON. Las rutas de negocio requieren la c
 | POST   | `/auth/logout`                | Elimina cookie del navegador                         |
 | GET    | `/auth/me`                    | Usuario autenticado                                  |
 | GET    | `/snapshot`                   | Todos los roles; respuesta reducida para limpieza    |
-| GET    | `/patients?search=`           | Administración, admisión, enfermería                 |
-| POST   | `/patients`                   | Administración, admisión                             |
-| POST   | `/admissions`                 | Administración, admisión                             |
-| POST   | `/beds/:id/assign`            | Administración, admisión, enfermería                 |
-| POST   | `/admissions/:id/discharge`   | Administración, enfermería                           |
-| POST   | `/beds/:id/cleaning/start`    | Administración, enfermería, limpieza                 |
-| POST   | `/beds/:id/cleaning/complete` | Administración, enfermería, limpieza                 |
+| GET    | `/patients?search=`           | Todos excepto limpieza                               |
+| POST   | `/patients`                   | admin, admission, doctor, nursing                    |
+| PUT    | `/patients/:id`               | admin, admission, doctor, nursing                    |
+| POST   | `/admissions`                 | admin, admission, doctor, nursing                    |
+| PUT    | `/admissions/:id`             | admin, admission, doctor, nursing                    |
+| POST   | `/beds/:id/assign`            | Todos excepto limpieza, laboratorio y farmacia       |
+| POST   | `/admissions/:id/discharge`   | admin, admission, doctor, nursing                    |
+| POST   | `/beds/:id/cleaning/start`    | admin, nursing, cleaning                             |
+| POST   | `/beds/:id/cleaning/complete` | admin, nursing, cleaning                             |
+
+Expediente clínico, laboratorio y farmacia (`:id` de ingreso acepta también el ID de un paciente; si no tiene ingreso activo se abre uno de consulta externa):
+
+| Método   | Ruta                                               | Acceso                                                                      |
+| -------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
+| GET      | `/patients/:id/record`                             | Todos excepto limpieza                                                      |
+| POST     | `/admissions/:id/notes` · `PUT /notes/:id`         | admin, doctor, nursing, admission                                           |
+| POST     | `/admissions/:id/vitals` · `PUT /vitals/:id`       | admin, doctor, nursing, admission                                           |
+| POST     | `/admissions/:id/diagnoses` · `PUT /diagnoses/:id` | admin, doctor, nursing, admission                                           |
+| GET/POST | `/triage` · `PUT /triage/:id`                      | admin, doctor, nursing, admission                                           |
+| GET/POST | `/media/:entityType/:entityId`                     | Lectura: además pharmacy. Escritura: admin, doctor, nursing, lab, admission |
+| GET/POST | `/lab/orders` · `PUT /lab/items/:id/result`        | Órdenes: admin, doctor, nursing, lab. Resultados: admin, lab, doctor        |
+| GET/POST | `/pharmacy/prescriptions`                          | Lectura: admin, doctor, pharmacy, nursing. Alta: admin, doctor, pharmacy    |
+| POST     | `/pharmacy/prescriptions/:id/dispense`             | admin, pharmacy, doctor                                                     |
+
+`:entityType` es `patient`, `clinical_note` o `lab_result`. Los adjuntos viajan como data URL (`data:…`) de hasta 8 MB.
 
 Ejemplo de paciente:
 

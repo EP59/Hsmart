@@ -10,6 +10,7 @@
     "dev": "concurrently -k -n api,web -c blue,green \"npm run dev -w @hsmart/api\" \"npm run dev -w @hsmart/web\"",
     "build": "npm run build -w @hsmart/api && npm run build -w @hsmart/web",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "npm run db:migrate -w @hsmart/api",

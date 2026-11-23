@@ -6,6 +6,7 @@ import {
   Inject,
   Param,
   Post,
+  Put,
   Query,
   Req,
   Res,
@@ -63,26 +64,42 @@ export class HospitalController {
   @Get('snapshot') snapshot(@Req() req: AuthRequest) {
     return this.hospital.snapshot(req.user);
   }
-  @Get('patients') @Roles('admin', 'admission', 'nursing') patients(
+  @Get('patients') @Roles('admin', 'admission', 'nursing', 'doctor', 'lab', 'pharmacy') patients(
     @Query('search') search?: string,
   ) {
     return this.hospital.patients(search);
   }
-  @Post('patients') @Roles('admin', 'admission') patient(
+  @Post('patients') @Roles('admin', 'admission', 'doctor', 'nursing') patient(
     @Req() req: AuthRequest,
     @Headers('idempotency-key') key: string,
     @Body() body: unknown,
   ) {
     return this.hospital.createPatient(req.user, key, body);
   }
-  @Post('admissions') @Roles('admin', 'admission') admission(
+  @Put('patients/:id') @Roles('admin', 'admission', 'doctor', 'nursing') updatePatient(
+    @Req() req: AuthRequest,
+    @Headers('idempotency-key') key: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.hospital.updatePatient(req.user, key, id, body);
+  }
+  @Post('admissions') @Roles('admin', 'admission', 'doctor', 'nursing') admission(
     @Req() req: AuthRequest,
     @Headers('idempotency-key') key: string,
     @Body() body: unknown,
   ) {
     return this.hospital.createAdmission(req.user, key, body);
   }
-  @Post('beds/:id/assign') @Roles('admin', 'admission', 'nursing') assign(
+  @Put('admissions/:id') @Roles('admin', 'admission', 'doctor', 'nursing') updateAdmission(
+    @Req() req: AuthRequest,
+    @Headers('idempotency-key') key: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.hospital.updateAdmission(req.user, key, id, body);
+  }
+  @Post('beds/:id/assign') @Roles('admin', 'admission', 'nursing', 'doctor') assign(
     @Req() req: AuthRequest,
     @Headers('idempotency-key') key: string,
     @Param('id') id: string,
@@ -90,7 +107,7 @@ export class HospitalController {
   ) {
     return this.hospital.assign(req.user, key, id, body);
   }
-  @Post('admissions/:id/discharge') @Roles('admin', 'nursing') discharge(
+  @Post('admissions/:id/discharge') @Roles('admin', 'nursing', 'doctor', 'admission') discharge(
     @Req() req: AuthRequest,
     @Headers('idempotency-key') key: string,
     @Param('id') id: string,

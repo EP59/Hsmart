@@ -1,6 +1,6 @@
 # Hsmart
 
-Primera entrega funcional del sistema de información hospitalaria: admisión, pacientes, camas, altas y limpieza, con eventos en tiempo real y una interfaz en español.
+Sistema integral de información hospitalaria: admisión, camas, expedientes clínicos con soporte de imágenes y estudios, triage con escala Manchester, laboratorio clínico y farmacia hospitalaria, con sincronización en tiempo real y una interfaz de diseño médico moderno.
 
 ## Ejecutar localmente
 
@@ -14,88 +14,88 @@ npm run dev
 
 En macOS/Linux, usa `cp .env.example .env`. Si `.env` ya existe, conserva su configuración.
 
-El frontend se actualiza automáticamente al editarlo. Reinicia `npm run dev` después de modificar el backend. El modo embebido evita reinicios automáticos de la API para permitir un cierre ordenado de sus archivos; `npm run dev:watch -w @hsmart/api` está disponible al trabajar con PostgreSQL externo.
+El frontend se actualiza automáticamente al editarlo. Reinicia `npm run dev` después de modificar el backend. Con PostgreSQL externo, `npm run dev:watch -w @hsmart/api` ofrece recarga rápida.
 
 Abre **http://localhost:5173**. La API está en **http://localhost:3001/api/health**.
 
-`npm run dev` también permite acceso desde otros dispositivos de la misma red en `http://IP-DE-TU-EQUIPO:5173`. En desarrollo, la API admite esas direcciones para iniciar sesión y sincronizar cambios. Si cambia la IP del equipo, reinicia el comando.
+`npm run dev` también permite acceso desde otros dispositivos de la misma red en `http://IP-DE-TU-EQUIPO:5173`. En desarrollo, la API admite esas direcciones para iniciar sesión y sincronizar cambios.
 
-El modo local usa **PGlite**, PostgreSQL embebido con persistencia en `.data/postgres`. La API inicializa el esquema y, con `DEMO_MODE=true`, los datos ficticios. Una sola instancia de la API puede abrir este directorio. Detén `npm run dev` antes de ejecutar tareas de base de datos en este modo. PGlite permite probar el producto sin instalar Docker; el despliegue del servidor usa PostgreSQL.
+### Base de datos PostgreSQL
+
+La aplicación se conecta de forma nativa a PostgreSQL:
+
+- Configuración en `.env`:
+  ```env
+  DATABASE_MODE=postgres
+  DATABASE_URL=postgresql://USUARIO:CONTRASEÑA@localhost:5432/hsmart
+  AUTO_MIGRATE=true
+  DEMO_MODE=true
+  ```
+- Para inicializar o reiniciar las migraciones y datos de prueba:
+  ```powershell
+  npm run db:migrate
+  npm run db:seed
+  ```
 
 ### Cuentas de demostración
 
-Todas usan la contraseña `DemoHsmart2026!`. El formulario de acceso permite escoger el perfil.
+Todas usan la contraseña `DemoHsmart2026!`. El formulario de acceso permite escoger el perfil:
 
-| Usuario      | Permisos                                                  |
-| ------------ | --------------------------------------------------------- |
-| `admin`      | Todos los flujos de la primera entrega                    |
-| `admision`   | Pacientes, ingresos, consulta y asignación de camas       |
-| `enfermeria` | Consulta, asignación, altas y preparación de camas        |
-| `limpieza`   | Estado operativo y limpieza; sin identidades de pacientes |
+| Usuario       | Rol          | Permisos y funciones                                                               |
+| ------------- | ------------ | ---------------------------------------------------------------------------------- |
+| `admin`       | Coordinación | Acceso completo a todos los módulos: camas, admisión, expedientes, lab y farmacia |
+| `doctor`      | Médico       | Expedientes clínicos, notas de evolución, diagnósticos, triage, órdenes y recetas  |
+| `enfermeria`  | Enfermería   | Consulta y asignación de camas, registro de signos vitales, altas y triage         |
+| `admision`    | Admisión     | Directorio de pacientes, registro de ingresos y asignación de camas                |
+| `laboratorio` | Laboratorio  | Recepción de órdenes de laboratorio, ingreso y validación de resultados            |
+| `farmacia`    | Farmacia     | Dispensación de medicamentos y gestión de recetas activas                          |
+| `limpieza`    | Limpieza     | Estado operativo y preparación de camas; sin datos sensibles de pacientes          |
 
-La bandera `DEMO_MODE` es explícita. La aplicación rechaza iniciar en producción con demostración activa o con el secreto de desarrollo.
+### Módulos del sistema
 
-## Ejecutar con PostgreSQL y Docker Compose
-
-Requiere Docker Desktop con Compose y contenedores Linux.
-
-```powershell
-Copy-Item .env.example .env
-docker compose up --build -d
-docker compose logs -f api
-```
-
-Abre **http://localhost:8080**. Compose configura el origen y las conexiones entre servicios. PostgreSQL conserva sus datos en el volumen `postgres_data`. No expone la base de datos al host. El frontend sirve de proxy para API y Socket.IO.
-
-El primer arranque aplica el esquema y los datos ficticios. También puedes ejecutarlos explícitamente:
-
-```powershell
-docker compose exec api npm run db:migrate
-docker compose exec api npm run db:seed
-docker compose down
-```
-
-`docker compose down` conserva el volumen. Los datos locales de PGlite y los del contenedor PostgreSQL son independientes.
-
-## Recorrido de prueba
-
-1. Entra como `admin` y abre **Admisión y pacientes**.
-2. Busca el paciente. Si no existe, pulsa **Registrar paciente** y luego confirma su ingreso.
-3. En **Gestión de camas**, elige una disponible y pulsa **Asignar cama**.
-4. Abre otra sesión del navegador: el cambio aparece sin recargar.
-5. Registra el alta. La cama pasa a **En limpieza**.
-6. Inicia la limpieza y confirma la preparación. Solo entonces vuelve a **Disponible**.
-7. Prueba el perfil `limpieza`: recibe estados de camas, pero no nombres, expedientes ni ingresos.
+1. **Gestión de Camas y Admisión**: Ocupación en tiempo real por servicio (Medicina Interna, Cirugía, Urgencias), tiempos de limpieza y preparación de camas.
+2. **Casos y Expedientes Clínicos**:
+   - Historial médico completo e historial de ingresos.
+   - Registro de notas clínicas: Anamnesis, Exploración física, Notas de evolución y Resumen de alta.
+   - Monitoreo histórico de signos vitales (Temp, FC, PA sistólica/diastólica, FR, SpO₂, peso, talla).
+   - Diagnósticos clasificados (CIE-10, diagnóstico principal, de trabajo o confirmado).
+3. **Soporte de Imágenes y Estudios Médicos**:
+   - Visualización de radiografías, tomografías y estudios en galería con visor Lightbox a pantalla completa.
+   - Soporte para subir archivos (imágenes, PDF, documentos) mediante selector o Drag & Drop con descripción clínica.
+4. **Triage / Urgencias (Manchester)**:
+   - Clasificación de pacientes en 5 niveles de prioridad con código de colores oficial.
+   - Evaluación de signos vitales, estado de conciencia y motivo de consulta.
+   - Acceso directo al expediente clínico desde la cola de triage.
+5. **Laboratorio Clínico**:
+   - Órdenes diagnósticas con prioridad (Rutina, Urgente, STAT).
+   - Captura de resultados analíticos, valores de referencia y resaltado automático de anomalías.
+6. **Farmacia Hospitalaria**:
+   - Prescripciones médicas con fármaco, concentración, dosis, vía de administración, frecuencia y duración.
+   - Flujo de confirmación y dispensación de medicamentos.
 
 ## Verificación
 
 ```powershell
 npm run typecheck
+npm test
 npm run build
 ```
 
-La comprobación de tipos y la compilación también se ejecutan en CI. Para comprobar los flujos de la aplicación, sigue el recorrido manual anterior. Las suites automatizadas y sus herramientas se retiraron de esta versión.
+`npm test` levanta la API con una base PGlite en memoria; no modifica `.data/`.
 
 ## Estructura
 
 ```text
 apps/api/src/
-  modules/          Base de datos, autenticación, dominio, validación, HTTP y eventos
-  main.ts           Inicio de la API
-  seed.ts           Datos ficticios
+  modules/          Base de datos, autenticación, historias clínicas, laboratorio, farmacia
+  main.ts           Inicio de la API NestJS y Socket.io
+  seed.ts           Datos ficticios de demostración
 apps/web/src/
-  App.tsx           Navegación y pantallas
-  forms.tsx         Pacientes, admisión, asignación, alta y limpieza
-  useHospital.ts    Sincronización y recuperación de conexión
-  styles.css        Sistema visual y responsive
-packages/contracts/ Tipos compartidos
-database/migrations/ Esquema y restricciones
-infrastructure/     Contenedores y proxy
-docs/               Arquitectura, API y siguientes fases
+  App.tsx           Navegación principal y vistas
+  clinical.tsx      Expediente clínico, visor de estudios/imágenes, signos vitales y triage
+  labpharmacy.tsx   Módulos de laboratorio clínico y farmacia hospitalaria
+  forms.tsx         Pacientes, admisión, camas y altas
+  styles.css        Sistema de diseño y tokens visuales
+packages/contracts/ Tipos e interfaces TypeScript compartidos
+database/migrations/ Esquema SQL y migraciones
 ```
-
-## Alcance y siguientes fases
-
-Esta entrega permite operar los flujos descritos con datos de demostración. El catálogo inicial de camas se carga mediante el seed; su edición desde la interfaz queda pendiente. Consulta [arquitectura y decisiones](docs/architecture.md), [contrato HTTP](docs/api.md) y [preparación para producción](docs/production.md).
-
-Las pantallas de triage, historia clínica, estudios, farmacia, facturación e indicadores avanzados corresponden a las siguientes fases. La marca de prioridad crítica se captura manualmente según indicación del equipo clínico; no calcula triage ni recomendaciones médicas.
