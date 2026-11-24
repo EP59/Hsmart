@@ -256,5 +256,54 @@ Paciente refiere mejoría clínica respecto al ingreso. Disminución de la disne
         );
       }
     }
+
+    // 3. Estudios de radiología, también para bases creadas antes de este módulo
+    const [{ radiologyCount }] = await tx.query(
+      'SELECT COUNT(*)::int AS "radiologyCount" FROM radiology_orders',
+    );
+    if (radiologyCount === 0) {
+      const activeAdmissions = await tx.query(
+        `SELECT a.id, a.critical, a.service FROM admissions a
+         WHERE a.discharged_at IS NULL ORDER BY a.admitted_at`,
+      );
+      const docId = doctor?.id || admin.id;
+      const reporterId = labTech?.id || docId;
+      for (const adm of activeAdmissions) {
+        const id = randomUUID();
+        if (adm.critical) {
+          await tx.query(
+            `INSERT INTO radiology_orders(id,admission_id,ordered_by,modality,study,body_region,priority,clinical_indication,contrast)
+             VALUES($1,$2,$3,'ct','Tomografía simple de cráneo','Cráneo','stat',$4,false)`,
+            [id, adm.id, docId, 'TCE moderado con pérdida transitoria de la conciencia. Descartar hemorragia.'],
+          );
+        } else if (adm.service === 'Medicina interna') {
+          await tx.query(
+            `INSERT INTO radiology_orders(id,admission_id,ordered_by,modality,study,body_region,priority,
+             clinical_indication,contrast,status,findings,impression,reported_by,reported_at)
+             VALUES($1,$2,$3,'xray','Telerradiografía de tórax PA','Tórax','routine',$4,false,'completed',$5,$6,$7,NOW())`,
+            [
+              id,
+              adm.id,
+              docId,
+              'Tos productiva, fiebre y dolor pleurítico. Sospecha de neumonía.',
+              'Opacidad alveolar en lóbulo inferior derecho con broncograma aéreo. Senos costofrénicos libres. Silueta cardiaca de tamaño normal. Sin neumotórax.',
+              'Consolidación basal derecha compatible con neumonía adquirida en la comunidad.',
+              reporterId,
+            ],
+          );
+          await tx.query(
+            `INSERT INTO media_attachments(id,entity_type,entity_id,uploaded_by,filename,mime_type,size_bytes,data_url,description)
+             VALUES($1,'radiology_study',$2,$3,'Torax_PA.svg','image/svg+xml',$4,$5,'Proyección PA')`,
+            [randomUUID(), id, reporterId, sampleXRaySvg.length, sampleXRaySvg],
+          );
+        } else {
+          await tx.query(
+            `INSERT INTO radiology_orders(id,admission_id,ordered_by,modality,study,body_region,priority,clinical_indication,contrast)
+             VALUES($1,$2,$3,'ultrasound','Ultrasonido de hígado y vías biliares','Abdomen superior','urgent',$4,false)`,
+            [id, adm.id, docId, 'Control de colecistitis aguda litiásica.'],
+          );
+        }
+      }
+    }
   });
 }

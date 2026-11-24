@@ -24,19 +24,21 @@ Roles: `admin`, `admission`, `nursing`, `cleaning`, `doctor`, `lab`, `pharmacy`.
 
 Expediente clínico, laboratorio y farmacia (`:id` de ingreso acepta también el ID de un paciente; si no tiene ingreso activo se abre uno de consulta externa):
 
-| Método   | Ruta                                               | Acceso                                                                      |
-| -------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
-| GET      | `/patients/:id/record`                             | Todos excepto limpieza                                                      |
-| POST     | `/admissions/:id/notes` · `PUT /notes/:id`         | admin, doctor, nursing, admission                                           |
-| POST     | `/admissions/:id/vitals` · `PUT /vitals/:id`       | admin, doctor, nursing, admission                                           |
-| POST     | `/admissions/:id/diagnoses` · `PUT /diagnoses/:id` | admin, doctor, nursing, admission                                           |
-| GET/POST | `/triage` · `PUT /triage/:id`                      | admin, doctor, nursing, admission                                           |
-| GET/POST | `/media/:entityType/:entityId`                     | Lectura: además pharmacy. Escritura: admin, doctor, nursing, lab, admission |
-| GET/POST | `/lab/orders` · `PUT /lab/items/:id/result`        | Órdenes: admin, doctor, nursing, lab. Resultados: admin, lab, doctor        |
-| GET/POST | `/pharmacy/prescriptions`                          | Lectura: admin, doctor, pharmacy, nursing. Alta: admin, doctor, pharmacy    |
-| POST     | `/pharmacy/prescriptions/:id/dispense`             | admin, pharmacy, doctor                                                     |
+| Método   | Ruta                                               | Acceso                                                                               |
+| -------- | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| GET      | `/patients/:id/record`                             | Todos excepto limpieza                                                               |
+| POST     | `/admissions/:id/notes` · `PUT /notes/:id`         | admin, doctor, nursing, admission                                                    |
+| POST     | `/admissions/:id/vitals` · `PUT /vitals/:id`       | admin, doctor, nursing, admission                                                    |
+| POST     | `/admissions/:id/diagnoses` · `PUT /diagnoses/:id` | admin, doctor, nursing, admission                                                    |
+| GET/POST | `/triage` · `PUT /triage/:id`                      | admin, doctor, nursing, admission                                                    |
+| GET/POST | `/media/:entityType/:entityId`                     | Lectura: además pharmacy. Escritura: admin, doctor, nursing, lab, admission          |
+| GET/POST | `/lab/orders` · `PUT /lab/items/:id/result`        | Órdenes: admin, doctor, nursing, lab. Resultados: admin, lab, doctor                 |
+| GET/POST | `/pharmacy/prescriptions`                          | Lectura: admin, doctor, pharmacy, nursing. Alta: admin, doctor, pharmacy             |
+| POST     | `/pharmacy/prescriptions/:id/dispense`             | admin, pharmacy, doctor                                                              |
+| GET/POST | `/radiology/orders?status=`                        | Lectura: admin, doctor, lab, nursing. Solicitud: admin, doctor, nursing, lab         |
+| PUT      | `/radiology/orders/:id/report`                     | admin, lab, doctor (registra hallazgos e impresión; marca el estudio como informado) |
 
-`:entityType` es `patient`, `clinical_note` o `lab_result`. Los adjuntos viajan como data URL (`data:…`) de hasta 8 MB.
+`:entityType` es `patient`, `clinical_note`, `lab_result` o `radiology_study` (imágenes de un estudio radiológico). Los adjuntos viajan como data URL (`data:…`) de hasta 8 MB.
 
 Ejemplo de paciente:
 

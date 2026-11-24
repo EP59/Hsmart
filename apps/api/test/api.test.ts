@@ -18,7 +18,9 @@ import {
   ClinicalController,
   LabController,
   PharmacyController,
+  RadiologyController,
 } from '../src/modules/clinical-controllers';
+import { RadiologyService } from '../src/modules/radiology';
 import { seed } from '../src/seed';
 
 class TestModule {}
@@ -29,6 +31,7 @@ Module({
     ClinicalController,
     LabController,
     PharmacyController,
+    RadiologyController,
   ],
   providers: [
     {
@@ -46,6 +49,7 @@ Module({
     ClinicalService,
     LabService,
     PharmacyService,
+    RadiologyService,
   ],
 })(TestModule);
 
@@ -470,5 +474,88 @@ describe('validación de entradas (400 en lugar de 500)', () => {
       content: 'x',
     });
     assert.equal(res.status, 404);
+  });
+});
+
+describe('radiología', () => {
+  let admissionId = '';
+  let patientId = '';
+  before(async () => {
+    const adm = (await call('admin', 'GET', '/snapshot')).data.admissions[0];
+    admissionId = adm.id;
+    patientId = adm.patientId;
+  });
+  test('el seed crea estudios de demostración con informe e imagen', async () => {
+    const list = (await call('doctor', 'GET', '/radiology/orders?status=all')).data;
+    assert.ok(list.length > 0);
+    const reported = list.find((o: any) => o.status === 'completed');
+    assert.ok(reported.findings && reported.impression && reported.reportedByName);
+    assert.equal(reported.imageCount, 1);
+  });
+  test('solicitar, adjuntar imagen e informar un estudio', async () => {
+    const order = await call('doctor', 'POST', '/radiology/orders', {
+      admissionId,
+      modality: 'xray',
+      study: 'Rodilla AP y lateral',
+      bodyRegion: 'Rodilla derecha',
+      priority: 'urgent',
+      clinicalIndication: 'Dolor tras caída',
+      contrast: false,
+    });
+    assert.equal(order.status, 201);
+    assert.equal(order.data.status, 'pending');
+    assert.equal(order.data.imageCount, 0);
+    assert.equal(order.data.patientId, patientId);
+
+    const image = await call('laboratorio', 'POST', `/media/radiology_study/${order.data.id}`, {
+      filename: 'rodilla.png',
+      mimeType: 'image/png',
+      sizeBytes: 4,
+      dataUrl: 'data:image/png;base64,AAAA',
+      description: 'AP',
+    });
+    assert.equal(image.status, 201);
+
+    const report = await call('laboratorio', 'PUT', `/radiology/orders/${order.data.id}/report`, {
+      findings: 'Sin trazos de fractura.',
+      impression: 'Estudio normal.',
+    });
+    assert.equal(report.status, 200);
+    assert.equal(report.data.status, 'completed');
+    assert.equal(report.data.imageCount, 1);
+    assert.ok(report.data.reportedAt);
+
+    const record = (await call('doctor', 'GET', `/patients/${patientId}/record`)).data;
+    assert.ok(record.radiology.some((r: any) => r.id === order.data.id));
+    const gallery = (await call('doctor', 'GET', `/media/patient/${patientId}`)).data;
+    assert.ok(gallery.some((a: any) => a.id === image.data.id));
+  });
+  test('valida la solicitud y el informe', async () => {
+    const bad = await call('doctor', 'POST', '/radiology/orders', {
+      admissionId,
+      modality: 'rayos',
+      study: '',
+    });
+    assert.equal(bad.status, 400);
+    assert.ok(bad.data.fields.modality && bad.data.fields.study);
+    const noReport = await call('doctor', 'PUT', `/radiology/orders/${randomUUID()}/report`, {
+      findings: 'x',
+      impression: 'y',
+    });
+    assert.equal(noReport.status, 404);
+    const emptyReport = await call('doctor', 'PUT', `/radiology/orders/${randomUUID()}/report`, {
+      findings: '',
+      impression: '',
+    });
+    assert.equal(emptyReport.status, 400);
+  });
+  test('permisos: farmacia no accede, limpieza no informa', async () => {
+    assert.equal((await call('farmacia', 'GET', '/radiology/orders')).status, 403);
+    const order = (await call('doctor', 'GET', '/radiology/orders')).data[0];
+    const res = await call('limpieza', 'PUT', `/radiology/orders/${order.id}/report`, {
+      findings: 'x',
+      impression: 'y',
+    });
+    assert.equal(res.status, 403);
   });
 });

@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { AccessGuard, AuthRequest, Roles } from './auth';
 import { ClinicalService, LabService, PharmacyService } from './clinical';
+import { RadiologyService } from './radiology';
 
 @Controller('api')
 @UseGuards(AccessGuard)
@@ -117,6 +118,30 @@ export class LabController {
   @Roles('admin', 'lab', 'doctor')
   resultItem(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
     return this.lab.resultItem(req.user, id, body);
+  }
+}
+
+@Controller('api')
+@UseGuards(AccessGuard)
+export class RadiologyController {
+  constructor(@Inject(RadiologyService) private radiology: RadiologyService) {}
+
+  @Get('radiology/orders')
+  @Roles('admin', 'doctor', 'lab', 'nursing')
+  orders(@Query('status') status?: string) {
+    return this.radiology.orders(status);
+  }
+
+  @Post('radiology/orders')
+  @Roles('admin', 'doctor', 'nursing', 'lab')
+  createOrder(@Req() req: AuthRequest, @Body() body: unknown) {
+    return this.radiology.createOrder(req.user, body);
+  }
+
+  @Put('radiology/orders/:id/report')
+  @Roles('admin', 'lab', 'doctor')
+  report(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.radiology.report(req.user, id, body);
   }
 }
 

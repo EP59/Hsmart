@@ -34,7 +34,7 @@ const fmt = (d: string) =>
     minute: '2-digit',
   });
 
-function usePatientTargetOptions() {
+export function usePatientTargetOptions() {
   const [admissions, setAdmissions] = useState<Admission[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);

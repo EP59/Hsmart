@@ -38,7 +38,8 @@ import { api } from './api';
 import { Brand, Empty, ErrorNotice, Skeleton, Spinner, Success } from './components';
 import { AdmissionForm, BedAction, DischargeForm, PatientForm, Patients } from './forms';
 import { ClinicalDirectory, ClinicalRecord, TriageQueue } from './clinical';
-import { LabModule, PharmacyModule } from './labpharmacy';
+import { PharmacyModule } from './labpharmacy';
+import { DiagnosticsSection } from './radiology';
 import { useHospital } from './useHospital';
 
 type View = 'overview' | 'beds' | 'patients' | 'clinical' | 'lab' | 'pharmacy' | 'triage';
@@ -301,7 +302,7 @@ function Workspace({
     ...(canSeePatients ? [{ id: 'patients' as View, label: 'Admisión y pacientes', Icon: Users }] : []),
     ...(canSeeClinical ? [{ id: 'clinical' as View, label: 'Casos y expedientes', Icon: FileText }] : []),
     ...(canSeeTriage ? [{ id: 'triage' as View, label: 'Urgencias / Triage', Icon: Activity }] : []),
-    ...(canSeeLab ? [{ id: 'lab' as View, label: 'Laboratorio', Icon: FlaskConical }] : []),
+    ...(canSeeLab ? [{ id: 'lab' as View, label: 'Laboratorio y radiología', Icon: FlaskConical }] : []),
     ...(canSeePharmacy ? [{ id: 'pharmacy' as View, label: 'Farmacia', Icon: Pill }] : []),
   ];
   const titles: Record<View, [string, string]> = {
@@ -320,8 +321,8 @@ function Workspace({
       'Clasificación Manchester de pacientes y prioridad clínica de respuesta.',
     ],
     lab: [
-      'Laboratorio clínico',
-      'Órdenes diagnósticas, procesamiento de muestras y emisión de resultados.',
+      'Laboratorio y radiología',
+      'Órdenes de laboratorio, estudios de imagen, resultados e informes radiológicos.',
     ],
     pharmacy: [
       'Farmacia hospitalaria',
@@ -587,7 +588,7 @@ function Workspace({
               }
             />
           ) : view === 'lab' ? (
-            <LabModule
+            <DiagnosticsSection
               canOrder={['admin', 'doctor'].includes(user.role)}
               canResult={['admin', 'lab'].includes(user.role)}
             />
@@ -934,6 +935,7 @@ function Workspace({
           patientId={dialog.patientId}
           patientName={dialog.patientName}
           canWrite={['admin', 'doctor', 'nursing', 'admission'].includes(user.role)}
+          canReportRadiology={['admin', 'lab', 'doctor'].includes(user.role)}
           onClose={() => setDialog(null)}
         />
       )}

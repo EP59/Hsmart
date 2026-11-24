@@ -10,7 +10,13 @@ import { AccessGuard, AuthService } from './modules/auth';
 import { HospitalService } from './modules/hospital';
 import { AuthController, HospitalController } from './modules/controllers';
 import { ClinicalService, LabService, PharmacyService } from './modules/clinical';
-import { ClinicalController, LabController, PharmacyController } from './modules/clinical-controllers';
+import {
+  ClinicalController,
+  LabController,
+  PharmacyController,
+  RadiologyController,
+} from './modules/clinical-controllers';
+import { RadiologyService } from './modules/radiology';
 import { RealtimeGateway } from './modules/realtime';
 import { seed } from './seed';
 
@@ -35,7 +41,14 @@ class HumanErrorFilter implements ExceptionFilter {
   }
 }
 @Module({
-  controllers: [AuthController, HospitalController, ClinicalController, LabController, PharmacyController],
+  controllers: [
+    AuthController,
+    HospitalController,
+    ClinicalController,
+    LabController,
+    PharmacyController,
+    RadiologyController,
+  ],
   providers: [
     {
       provide: Database,
@@ -52,10 +65,11 @@ class HumanErrorFilter implements ExceptionFilter {
     ClinicalService,
     LabService,
     PharmacyService,
+    RadiologyService,
     RealtimeGateway,
   ],
 })
-class AppModule { }
+class AppModule {}
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { bodyParser: false });
   app.use(helmet());

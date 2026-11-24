@@ -2495,3 +2495,45 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+/* ── Radiología ─────────────────────────────────────────────────────────── */
+.section-tabs {
+  margin-bottom: 20px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.radiology-report {
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--brand);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.radiology-report-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.radiology-report-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.radiology-report h4,
+.radiology-subtitle {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.radiology-report p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.radiology-impression {
+  font-weight: 600;
+}

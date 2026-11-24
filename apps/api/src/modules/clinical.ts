@@ -8,6 +8,7 @@ import type {
   MediaAttachment,
   Prescription,
   PrescriptionItem,
+  RadiologyOrder,
   TriageRecord,
   User,
   VitalSigns,
@@ -55,6 +56,21 @@ const triageSelect = `SELECT ${triageColumns} FROM triage_records tr JOIN users 
 const mediaSelect = `SELECT id,entity_type AS "entityType",entity_id AS "entityId",uploaded_by AS "uploadedBy",
   filename,mime_type AS "mimeType",size_bytes AS "sizeBytes",data_url AS "dataUrl",
   description,uploaded_at AS "uploadedAt" FROM media_attachments`;
+
+/** Radiology study projection, shared by the worklist and the patient record. */
+export const radiologySelect = `SELECT r.id,r.admission_id AS "admissionId",a.patient_id AS "patientId",
+  concat_ws(' ',p.given_name,p.family_name) AS "patientName",p.record_number::int AS "recordNumber",
+  r.ordered_by AS "orderedBy",u.name AS "orderedByName",r.ordered_at AS "orderedAt",
+  r.modality,r.study,r.body_region AS "bodyRegion",r.priority,
+  r.clinical_indication AS "clinicalIndication",r.contrast,r.status,r.findings,r.impression,
+  r.reported_by AS "reportedBy",ru.name AS "reportedByName",r.reported_at AS "reportedAt",
+  (SELECT COUNT(*)::int FROM media_attachments m
+    WHERE m.entity_type='radiology_study' AND m.entity_id=r.id) AS "imageCount"
+  FROM radiology_orders r
+  JOIN admissions a ON a.id=r.admission_id
+  JOIN patients p ON p.id=a.patient_id
+  JOIN users u ON u.id=r.ordered_by
+  LEFT JOIN users ru ON ru.id=r.reported_by`;
 
 /** Maps constraint violations to the same human-readable errors used elsewhere. */
 async function friendly<T>(work: Promise<T>): Promise<T> {
@@ -155,6 +171,7 @@ export class ClinicalService {
         vitals: [],
         diagnoses: [],
         triage,
+        radiology: [],
       };
     }
 
@@ -171,7 +188,12 @@ export class ClinicalService {
       [admissionIds],
     );
 
-    return { patient, admissions, activeAdmission, notes, vitals, diagnoses, triage };
+    const radiology = await this.db.query<RadiologyOrder>(
+      `${radiologySelect} WHERE r.admission_id=ANY($1::uuid[]) ORDER BY r.ordered_at DESC`,
+      [admissionIds],
+    );
+
+    return { patient, admissions, activeAdmission, notes, vitals, diagnoses, triage, radiology };
   }
 
   // ── Notas clínicas ────────────────────────────────────────────────────────
@@ -327,6 +349,11 @@ export class ClinicalService {
             OR (entity_type='lab_result' AND entity_id IN (
                   SELECT lo.id FROM lab_orders lo
                   JOIN admissions a ON a.id = lo.admission_id
+                  WHERE a.patient_id = $1
+               ))
+            OR (entity_type='radiology_study' AND entity_id IN (
+                  SELECT ro.id FROM radiology_orders ro
+                  JOIN admissions a ON a.id = ro.admission_id
                   WHERE a.patient_id = $1
                ))
          ORDER BY uploaded_at DESC`,

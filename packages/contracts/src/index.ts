@@ -2,10 +2,18 @@ export type Role = 'admission' | 'nursing' | 'cleaning' | 'admin' | 'doctor' | '
 export type BedStatus = 'available' | 'occupied' | 'cleaning';
 export type AdmissionType = 'hospitalization' | 'emergency' | 'outpatient';
 export type TriageLevel = 1 | 2 | 3 | 4 | 5;
-export type NoteType = 'anamnesis' | 'physical_exam' | 'evolution' | 'discharge_summary' | 'emergency_note' | 'procedure';
+export type NoteType =
+  | 'anamnesis'
+  | 'physical_exam'
+  | 'evolution'
+  | 'discharge_summary'
+  | 'emergency_note'
+  | 'procedure';
 export type LabPriority = 'routine' | 'urgent' | 'stat';
 export type LabOrderStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 export type PrescriptionStatus = 'active' | 'dispensed' | 'cancelled' | 'suspended';
+export type RadiologyModality =
+  'xray' | 'ct' | 'mri' | 'ultrasound' | 'mammography' | 'fluoroscopy' | 'other';
 
 export interface User {
   id: string;
@@ -54,7 +62,13 @@ export interface Snapshot {
 }
 export interface ChangeEvent {
   id: string;
-  type: 'patient.created' | 'admission.created' | 'bed.updated' | 'admission.discharged' | 'clinical.updated' | 'lab.updated';
+  type:
+    | 'patient.created'
+    | 'admission.created'
+    | 'bed.updated'
+    | 'admission.discharged'
+    | 'clinical.updated'
+    | 'lab.updated';
   entityId: string;
   occurredAt: string;
 }
@@ -94,7 +108,7 @@ export interface VitalSigns {
 }
 export interface MediaAttachment {
   id: string;
-  entityType: 'clinical_note' | 'lab_result' | 'patient';
+  entityType: 'clinical_note' | 'lab_result' | 'patient' | 'radiology_study';
   entityId: string;
   uploadedBy: string;
   filename: string;
@@ -123,6 +137,32 @@ export interface PatientRecord {
   vitals: VitalSigns[];
   diagnoses: Diagnosis[];
   triage: TriageRecord | null;
+  radiology: RadiologyOrder[];
+}
+
+// ── Radiología ────────────────────────────────────────────────────────────────
+export interface RadiologyOrder {
+  id: string;
+  admissionId: string;
+  patientId: string;
+  patientName: string;
+  recordNumber: number;
+  orderedBy: string;
+  orderedByName: string;
+  orderedAt: string;
+  modality: RadiologyModality;
+  study: string;
+  bodyRegion: string | null;
+  priority: LabPriority;
+  clinicalIndication: string | null;
+  contrast: boolean;
+  status: LabOrderStatus;
+  findings: string | null;
+  impression: string | null;
+  reportedBy: string | null;
+  reportedByName: string | null;
+  reportedAt: string | null;
+  imageCount: number;
 }
 
 // ── Triage ────────────────────────────────────────────────────────────────────
@@ -244,6 +284,15 @@ export const LAB_PRIORITY_LABELS: Record<LabPriority, string> = {
   routine: 'Rutina',
   urgent: 'Urgente',
   stat: 'STAT',
+};
+export const MODALITY_LABELS: Record<RadiologyModality, string> = {
+  xray: 'Radiografía',
+  ct: 'Tomografía (TC)',
+  mri: 'Resonancia magnética',
+  ultrasound: 'Ultrasonido',
+  mammography: 'Mastografía',
+  fluoroscopy: 'Fluoroscopía',
+  other: 'Otro estudio',
 };
 export const PRESCRIPTION_STATUS_LABELS: Record<PrescriptionStatus, string> = {
   active: 'Activa',

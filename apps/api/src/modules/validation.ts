@@ -157,7 +157,7 @@ export const diagnosisSchema = z.object({
   isPrimary: z.boolean().nullish().transform(Boolean),
 });
 export const mediaEntitySchema = z.enum(
-  ['clinical_note', 'lab_result', 'patient'],
+  ['clinical_note', 'lab_result', 'patient', 'radiology_study'],
   'Tipo de registro inválido.',
 );
 export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
@@ -216,6 +216,27 @@ export const labOrderSchema = z.object({
     )
     .min(1, 'Agrega al menos un estudio.')
     .max(50, 'Usa hasta 50 estudios por orden.'),
+});
+export const radiologyOrderSchema = z.object({
+  admissionId: uuidString,
+  modality: z.enum(
+    ['xray', 'ct', 'mri', 'ultrasound', 'mammography', 'fluoroscopy', 'other'],
+    'Selecciona una modalidad válida.',
+  ),
+  study: required(200),
+  bodyRegion: optionalText(100),
+  priority: z
+    .preprocess(
+      (value) => value || 'routine',
+      z.enum(['routine', 'urgent', 'stat'], 'Prioridad inválida.'),
+    )
+    .default('routine'),
+  clinicalIndication: optionalText(2000),
+  contrast: z.boolean().nullish().transform(Boolean),
+});
+export const radiologyReportSchema = z.object({
+  findings: required(20_000),
+  impression: required(5000),
 });
 export const labResultSchema = z.object({
   resultValue: required(500),
