@@ -182,12 +182,18 @@ Todas usan la contraseña `DemoHsmart2026!`. El formulario de acceso permite esc
 
 ## Módulos del sistema
 
-1. **Gestión de Camas y Admisión**: Ocupación en tiempo real por servicio (Medicina Interna, Cirugía, Urgencias), tiempos de limpieza y preparación de camas.
+1. **Gestión de Camas y Admisión**:
+   - Ocupación en tiempo real por servicio (Medicina Interna, Cirugía, Urgencias), tiempos de limpieza y preparación de camas.
+   - Directorio de pacientes con búsqueda por nombre o expediente y filtro **Todos / Con ingreso activo / Sin ingreso activo**.
+   - Cada paciente muestra si tiene un ingreso activo, en qué servicio y en qué cama. El botón "Registrar ingreso" solo aparece en pacientes sin ingreso activo.
 2. **Casos y Expedientes Clínicos**:
-   - Historial médico completo e historial de ingresos.
+   - Pestañas: Resumen, Historial, Notas clínicas, Signos vitales, Imágenes, Laboratorio, Radiología y Triage.
    - Registro de notas clínicas: Anamnesis, Exploración física, Notas de evolución y Resumen de alta.
    - Monitoreo histórico de signos vitales (Temp, FC, PA sistólica/diastólica, FR, SpO₂, peso, talla).
    - Diagnósticos clasificados (CIE-10, diagnóstico principal, de trabajo o confirmado).
+   - Resultados de laboratorio del paciente (solo lectura), con aviso de resultados fuera de rango.
+   - **Historial por ingreso**: dar de alta no borra nada. Si el paciente vuelve a ingresar, la pestaña **Historial** muestra una tarjeta por cada ingreso con fechas, días de estancia, cama, diagnósticos, resumen de alta y cuántas notas, signos y estudios tuvo.
+   - **Selector de ingreso**: en Resumen, Notas, Signos, Laboratorio y Radiología se puede ver el ingreso actual, uno anterior o todos juntos. Los ingresos con alta se muestran en solo lectura; los registros nuevos siempre se guardan en el ingreso actual.
 3. **Soporte de Imágenes y Estudios Médicos**:
    - Visualización de radiografías, tomografías y estudios en galería con visor a pantalla completa.
    - Subida de archivos (imágenes, PDF, documentos) mediante selector o arrastrar y soltar, con descripción clínica.
@@ -251,11 +257,11 @@ apps/api/src/
   seed.ts           Datos ficticios de demostración
 apps/web/src/
   App.tsx           Navegación principal y vistas
-  clinical.tsx      Expediente clínico, signos vitales y triage
+  clinical.tsx      Expediente clínico: historial por ingreso, notas, signos vitales y triage
   media.tsx         Visor y carga de imágenes/documentos
-  labpharmacy.tsx   Laboratorio clínico y farmacia hospitalaria
+  labpharmacy.tsx   Laboratorio clínico (también su vista en el expediente) y farmacia
   radiology.tsx     Órdenes e informes de radiología
-  forms.tsx         Pacientes, admisión, camas y altas
+  forms.tsx         Directorio de pacientes con filtro de ingreso, admisión, camas y altas
   styles.css        Sistema de diseño y tokens visuales
 packages/contracts/ Tipos e interfaces TypeScript compartidos
 database/migrations/ Esquema SQL y migraciones (001 inicial, 002 clínico, 003 radiología)
