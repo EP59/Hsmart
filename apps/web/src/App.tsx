@@ -429,13 +429,6 @@ function Workspace({
             </button>
           ))}
         </nav>
-        <div className="sidebar-note">
-          <span className="note-icon">
-            <Activity size={22} />
-          </span>
-          <strong>Un equipo. Una misma información.</strong>
-          <p>Los cambios confirmados se comparten entre las áreas conectadas.</p>
-        </div>
         <div className="sidebar-bottom">
           <button className="nav-item" onClick={onTheme}>
             {theme === 'light' ? <Moon size={21} /> : <Sun size={21} />}Modo{' '}
@@ -497,7 +490,6 @@ function Workspace({
             <div className="demo-strip">
               <span className="demo-dot" />
               <span>Demostración · Datos ficticios</span>
-              <span className="demo-strip-end">Primera entrega: admisión y camas</span>
             </div>
           )}
           <div className="page-heading">
@@ -512,16 +504,6 @@ function Workspace({
               <h1>{titles[view][0]}</h1>
               <p>{titles[view][1]}</p>
             </div>
-            {canRegister && (
-              <button
-                className="button primary"
-                disabled={!actionable}
-                onClick={() => go('patients')}
-              >
-                <Plus size={21} />
-                Nuevo ingreso
-              </button>
-            )}
           </div>
           {sessionMessage && <ErrorNotice message={sessionMessage} />}
           {toast && (
@@ -551,6 +533,7 @@ function Workspace({
             <>
               <Patients
                 key={patientRevision}
+                admissions={admissions}
                 canCreate={canRegister && actionable}
                 onCreate={() => setDialog({ kind: 'patient' })}
                 onEdit={(patient) => setDialog({ kind: 'patient', patient })}

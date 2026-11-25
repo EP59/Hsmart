@@ -53,13 +53,21 @@ export class HospitalService {
       };
     });
   }
-  async patients(search = '') {
+  async patients(search = '', admission = 'all') {
     const value = search.trim().slice(0, 100);
     // Literal substring search, including names containing SQL wildcard characters.
     const pattern = `%${value.replace(/[\\%_]/g, '\\$&')}%`;
+    const active =
+      'EXISTS (SELECT 1 FROM admissions a WHERE a.patient_id=patients.id AND a.discharged_at IS NULL)';
+    const filter =
+      admission === 'active'
+        ? `AND ${active}`
+        : admission === 'inactive'
+          ? `AND NOT ${active}`
+          : '';
     return this.db.query<Patient>(
-      `${patientSelect} WHERE concat_ws(' ',given_name,family_name) ILIKE $1
-      OR record_number::text=$2 ORDER BY created_at DESC LIMIT 50`,
+      `${patientSelect} WHERE (concat_ws(' ',given_name,family_name) ILIKE $1
+      OR record_number::text=$2) ${filter} ORDER BY created_at DESC LIMIT 50`,
       [pattern, value],
     );
   }

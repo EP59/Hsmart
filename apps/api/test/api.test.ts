@@ -123,6 +123,34 @@ describe('autenticación y permisos', () => {
   });
 });
 
+describe('directorio de pacientes', () => {
+  test('filtra por ingreso activo', async () => {
+    const patient = await call('admin', 'POST', '/patients', {
+      givenName: 'Filtro',
+      familyName: 'Ingreso',
+      birthDate: null,
+      provisional: false,
+    });
+    assert.equal(patient.status, 201);
+    const ids = async (admission: string) =>
+      (await call('admin', 'GET', `/patients?search=Filtro&admission=${admission}`)).data.map(
+        (p: any) => p.id,
+      );
+    assert.ok((await ids('inactive')).includes(patient.data.id));
+    assert.ok(!(await ids('active')).includes(patient.data.id));
+    const admission = await call('admin', 'POST', '/admissions', {
+      patientId: patient.data.id,
+      type: 'emergency',
+      service: 'Urgencias',
+      critical: false,
+    });
+    assert.equal(admission.status, 201);
+    assert.ok((await ids('active')).includes(patient.data.id));
+    assert.ok(!(await ids('inactive')).includes(patient.data.id));
+    assert.ok((await ids('all')).includes(patient.data.id));
+  });
+});
+
 describe('flujo de camas', () => {
   test('paciente → ingreso → cama → alta → limpieza → disponible', async () => {
     const patient = await call('admin', 'POST', '/patients', {
@@ -158,6 +186,48 @@ describe('flujo de camas', () => {
     assert.equal(complete.status, 201);
     const after = (await call('admin', 'GET', '/snapshot')).data;
     assert.equal(after.beds.find((b: any) => b.id === bed.id).status, 'available');
+  });
+  test('un reingreso conserva el historial del ingreso anterior', async () => {
+    const patient = await call('admin', 'POST', '/patients', {
+      givenName: 'Prueba',
+      familyName: 'Reingreso',
+      birthDate: null,
+      provisional: false,
+    });
+    const first = await call('admin', 'POST', '/admissions', {
+      patientId: patient.data.id,
+      type: 'hospitalization',
+      service: 'Cirugía general',
+      critical: false,
+    });
+    assert.equal(first.status, 201, JSON.stringify(first.data));
+    const snap = (await call('admin', 'GET', '/snapshot')).data;
+    const bed = snap.beds.find((b: any) => b.status === 'available');
+    await call('admin', 'POST', `/beds/${bed.id}/assign`, {
+      admissionId: first.data.id,
+      version: bed.version,
+    });
+    const note = await call('doctor', 'POST', `/admissions/${first.data.id}/notes`, {
+      type: 'discharge_summary',
+      content: 'Alta por mejoría.',
+    });
+    assert.equal(note.status, 201, JSON.stringify(note.data));
+    await call('admin', 'POST', `/admissions/${first.data.id}/discharge`, {});
+    const second = await call('admin', 'POST', '/admissions', {
+      patientId: patient.data.id,
+      type: 'emergency',
+      service: 'Urgencias',
+      critical: false,
+    });
+    assert.equal(second.status, 201);
+    const record = (await call('doctor', 'GET', `/patients/${patient.data.id}/record`)).data;
+    assert.equal(record.admissions.length, 2);
+    assert.equal(record.activeAdmission.id, second.data.id);
+    const past = record.admissions.find((a: any) => a.id === first.data.id);
+    assert.ok(past.dischargedAt);
+    assert.equal(past.bedCode, bed.code);
+    const kept = record.notes.find((n: any) => n.id === note.data.id);
+    assert.equal(kept.admissionId, first.data.id);
   });
   test('la idempotencia devuelve la misma respuesta y detecta cambios', async () => {
     const key = randomUUID();
@@ -352,6 +422,14 @@ describe('laboratorio y farmacia', () => {
     const done = current.find((o: any) => o.id === order.data.id);
     assert.ok(done.completedAt);
     assert.equal(done.items.find((i: any) => i.id === second.id).isAbnormal, true);
+    // The results are also part of the patient's clinical record.
+    const patientId = (await call('admin', 'GET', '/snapshot')).data.admissions.find(
+      (a: any) => a.id === admissionId,
+    ).patientId;
+    const record = (await call('doctor', 'GET', `/patients/${patientId}/record`)).data;
+    const inRecord = record.lab.find((o: any) => o.id === order.data.id);
+    assert.equal(inRecord.status, 'completed');
+    assert.equal(inRecord.items.find((i: any) => i.id === first.id).resultValue, '90');
   });
   test('prescripción: crear, dispensar una sola vez', async () => {
     const rx = await call('doctor', 'POST', '/pharmacy/prescriptions', {

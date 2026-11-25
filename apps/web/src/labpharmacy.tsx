@@ -170,14 +170,40 @@ export function LabModule({ canOrder, canResult }: { canOrder: boolean; canResul
   );
 }
 
+/** Read-only list of a patient's lab orders and results, shown in the clinical record. */
+export function LabHistory({ orders }: { orders: LabOrder[] }) {
+  if (!orders.length)
+    return (
+      <Empty title="Sin estudios de laboratorio">
+        Las órdenes se solicitan desde Laboratorio y radiología.
+      </Empty>
+    );
+  const abnormal = orders.reduce((n, o) => n + o.items.filter((i) => i.isAbnormal).length, 0);
+  return (
+    <div className="lab-list">
+      {abnormal > 0 && (
+        <div className="lab-abnormal-note">
+          <AlertCircle size={17} />
+          {abnormal === 1 ? '1 resultado fuera de rango' : `${abnormal} resultados fuera de rango`}
+        </div>
+      )}
+      {orders.map((order) => (
+        <LabOrderCard key={order.id} order={order} showPatient={false} />
+      ))}
+    </div>
+  );
+}
+
 function LabOrderCard({
   order,
-  canResult,
+  canResult = false,
   onResult,
+  showPatient = true,
 }: {
   order: LabOrder;
-  canResult: boolean;
-  onResult: (item: LabOrderItem) => void;
+  canResult?: boolean;
+  onResult?: (item: LabOrderItem) => void;
+  showPatient?: boolean;
 }) {
   const [expanded, setExpanded] = useState(true);
   const statusIcon = {
@@ -212,8 +238,18 @@ function LabOrderCard({
           <span className={`status-pill ${priorityClass}`}>
             {LAB_PRIORITY_LABELS[order.priority as LabPriority]}
           </span>
-          <strong>{order.patientName}</strong>
-          <span className="muted-text">Exp. {record(order.recordNumber)}</span>
+          {showPatient ? (
+            <>
+              <strong>{order.patientName}</strong>
+              <span className="muted-text">Exp. {record(order.recordNumber)}</span>
+            </>
+          ) : (
+            <strong>
+              {order.items.length === 1
+                ? order.items[0].testName
+                : `${order.items.length} estudios`}
+            </strong>
+          )}
         </div>
         <div className="lab-order-meta">
           <span className="muted-text">{fmt(order.orderedAt)}</span>
@@ -230,7 +266,10 @@ function LabOrderCard({
                 {item.testCode && <span className="muted-text"> · {item.testCode}</span>}
                 {item.sampleType && <span className="muted-text"> · {item.sampleType}</span>}
               </div>
-              <div className="lab-item-result" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div
+                className="lab-item-result"
+                style={{ display: 'flex', alignItems: 'center', gap: 10 }}
+              >
                 {item.resultValue ? (
                   <>
                     <span className={item.isAbnormal ? 'abnormal-value' : ''}>
@@ -244,7 +283,7 @@ function LabOrderCard({
                       <button
                         className="button secondary"
                         style={{ padding: '4px 10px', minHeight: 32, gap: 4 }}
-                        onClick={() => onResult(item)}
+                        onClick={() => onResult?.(item)}
                       >
                         <Edit3 size={14} /> Editar
                       </button>
@@ -254,7 +293,7 @@ function LabOrderCard({
                   <button
                     className="button secondary"
                     style={{ padding: '6px 12px', minHeight: 36 }}
-                    onClick={() => onResult(item)}
+                    onClick={() => onResult?.(item)}
                   >
                     Cargar resultado
                   </button>
@@ -331,11 +370,7 @@ function NewLabOrderForm({ onClose, onSaved }: { onClose: () => void; onSaved: (
               <Spinner /> Cargando pacientes…
             </div>
           ) : admissions.length > 0 || otherPatients.length > 0 ? (
-            <select
-              value={admissionId}
-              onChange={(e) => setAdmissionId(e.target.value)}
-              required
-            >
+            <select value={admissionId} onChange={(e) => setAdmissionId(e.target.value)} required>
               {admissions.length > 0 && (
                 <optgroup label="Ingresos activos">
                   {admissions.map((a) => (
@@ -607,9 +642,7 @@ export function PharmacyModule({
         <ErrorNotice message={error} retry={refresh} />
       ) : !prescriptions.length ? (
         <Empty title="Sin prescripciones">
-          {canPrescribe
-            ? 'Crea la primera prescripción.'
-            : 'No hay prescripciones en este estado.'}
+          {canPrescribe ? 'Crea la primera prescripción.' : 'No hay prescripciones en este estado.'}
         </Empty>
       ) : (
         <div className="rx-list">
@@ -790,11 +823,7 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
               <Spinner /> Cargando pacientes…
             </div>
           ) : admissions.length > 0 || otherPatients.length > 0 ? (
-            <select
-              value={admissionId}
-              onChange={(e) => setAdmissionId(e.target.value)}
-              required
-            >
+            <select value={admissionId} onChange={(e) => setAdmissionId(e.target.value)} required>
               {admissions.length > 0 && (
                 <optgroup label="Ingresos activos">
                   {admissions.map((a) => (

@@ -7,7 +7,9 @@ import {
   ChevronUp,
   Edit3,
   FileText,
+  FlaskConical,
   Heart,
+  History as HistoryIcon,
   Image as ImageIcon,
   Plus,
   ScanLine,
@@ -18,6 +20,7 @@ import {
   Search,
 } from 'lucide-react';
 import type {
+  Admission,
   ClinicalNote,
   Diagnosis,
   MediaAttachment,
@@ -32,6 +35,7 @@ import { NOTE_LABELS, TRIAGE_COLORS, TRIAGE_LABELS } from '@hsmart/contracts';
 import { api, describeError, newKey, post, put } from './api';
 import { Empty, ErrorNotice, Modal, Spinner, SubmitButton } from './components';
 import { ImageUpload, ImageViewer } from './media';
+import { LabHistory } from './labpharmacy';
 import { RadiologyHistory } from './radiology';
 
 const record = (n: number) => String(n).padStart(6, '0');
@@ -43,6 +47,35 @@ const fmt = (d: string) =>
     hour: '2-digit',
     minute: '2-digit',
   });
+const fmtDay = (d: string) =>
+  new Date(d).toLocaleDateString('es-MX', { day: '2-digit', month: 'short', year: 'numeric' });
+const ADMISSION_TYPES: Record<string, string> = {
+  hospitalization: 'Hospitalización',
+  emergency: 'Urgencias',
+  outpatient: 'Consulta externa',
+};
+
+/** Days between admission and discharge (or now, for the current admission). */
+function stay(a: Admission) {
+  const end = a.dischargedAt ? new Date(a.dischargedAt) : new Date();
+  const days = Math.floor((end.getTime() - new Date(a.admittedAt).getTime()) / 86_400_000);
+  return days < 1 ? 'menos de 1 día' : days === 1 ? '1 día' : `${days} días`;
+}
+
+/** Narrows the record to one admission, so each stay can be read on its own. */
+function recordFor(data: PatientRecord, admissionId: string): PatientRecord {
+  if (admissionId === 'all') return data;
+  const mine = <T extends { admissionId: string | null }>(rows: T[] = []) =>
+    rows.filter((r) => r.admissionId === admissionId);
+  return {
+    ...data,
+    notes: mine(data.notes),
+    vitals: mine(data.vitals),
+    diagnoses: mine(data.diagnoses),
+    lab: mine(data.lab),
+    radiology: mine(data.radiology),
+  };
+}
 
 // ─── Hook para cargar el expediente ──────────────────────────────────────────
 function useRecord(patientId: string) {
@@ -86,8 +119,10 @@ export function ClinicalRecord({
 }) {
   const { data, loading, error, refresh } = useRecord(patientId);
   const [tab, setTab] = useState<
-    'summary' | 'notes' | 'vitals' | 'images' | 'radiology' | 'triage'
+    'summary' | 'history' | 'notes' | 'vitals' | 'images' | 'lab' | 'radiology' | 'triage'
   >('summary');
+  // Admission being viewed; until the user picks one, the current admission (or all).
+  const [episode, setEpisode] = useState<string | null>(null);
   const [imgRev, setImgRev] = useState(0);
   const [dialog, setDialog] = useState<
     | { kind: 'note'; note?: ClinicalNote }
@@ -101,15 +136,28 @@ export function ClinicalRecord({
 
   const activeAdmission = data?.activeAdmission;
   const targetAdmissionId = activeAdmission?.id || patientId;
+  const selected =
+    episode && data?.admissions.some((a) => a.id === episode)
+      ? episode
+      : activeAdmission?.id || 'all';
+  const selectedAdmission = data?.admissions.find((a) => a.id === selected) || null;
+  const view = data ? recordFor(data, selected) : null;
+  // Tabs whose content belongs to one admission and follows the admission selector.
+  const byAdmission = ['summary', 'notes', 'vitals', 'lab', 'radiology'].includes(tab);
+  const closed = byAdmission && !!selectedAdmission?.dischargedAt;
+  // A closed admission is read-only: new entries always go to the current admission.
+  const writable = canWrite && !closed;
   const displayPatientName = data
     ? `${data.patient.givenName} ${data.patient.familyName}`.trim()
     : patientName;
 
   const tabs = [
     { id: 'summary' as const, label: 'Resumen', Icon: Stethoscope },
+    { id: 'history' as const, label: 'Historial', Icon: HistoryIcon },
     { id: 'notes' as const, label: 'Notas clínicas', Icon: FileText },
     { id: 'vitals' as const, label: 'Signos vitales', Icon: Heart },
     { id: 'images' as const, label: 'Imágenes', Icon: ImageIcon },
+    { id: 'lab' as const, label: 'Laboratorio', Icon: FlaskConical },
     { id: 'radiology' as const, label: 'Radiología', Icon: ScanLine },
     { id: 'triage' as const, label: 'Triage', Icon: AlertTriangle },
   ];
@@ -180,29 +228,55 @@ export function ClinicalRecord({
             </div>
           ) : error ? (
             <ErrorNotice message={error} />
-          ) : !data ? null : (
+          ) : !data || !view ? null : (
             <>
+              {byAdmission && data.admissions.length > 0 && (
+                <EpisodeBar
+                  admissions={data.admissions}
+                  selected={selected}
+                  onSelect={setEpisode}
+                />
+              )}
+              {closed && selectedAdmission?.dischargedAt && (
+                <div className="episode-closed" role="status">
+                  <HistoryIcon size={17} />
+                  <span>
+                    Ingreso cerrado: alta el {fmtDay(selectedAdmission.dischargedAt)}. Se muestra
+                    solo para consulta; los registros nuevos se agregan al ingreso actual.
+                  </span>
+                </div>
+              )}
               {tab === 'summary' && (
                 <SummaryTab
-                  data={data}
-                  canWrite={canWrite}
+                  data={view}
+                  canWrite={writable}
+                  onOpenHistory={() => setTab('history')}
                   onEditPatient={() => setDialog({ kind: 'patient', patient: data.patient })}
                   onAddDiagnosis={() => setDialog({ kind: 'diagnosis' })}
                   onEditDiagnosis={(diagnosis) => setDialog({ kind: 'diagnosis', diagnosis })}
                 />
               )}
+              {tab === 'history' && (
+                <HistoryTab
+                  data={data}
+                  onOpen={(id) => {
+                    setEpisode(id);
+                    setTab('summary');
+                  }}
+                />
+              )}
               {tab === 'notes' && (
                 <NotesTab
-                  notes={data.notes}
-                  canWrite={canWrite}
+                  notes={view.notes}
+                  canWrite={writable}
                   onAdd={() => setDialog({ kind: 'note' })}
                   onEdit={(note) => setDialog({ kind: 'note', note })}
                 />
               )}
               {tab === 'vitals' && (
                 <VitalsTab
-                  vitals={data.vitals}
-                  canWrite={canWrite}
+                  vitals={view.vitals}
+                  canWrite={writable}
                   onAdd={() => setDialog({ kind: 'vitals' })}
                   onEdit={(vitals) => setDialog({ kind: 'vitals', vitals })}
                 />
@@ -215,9 +289,10 @@ export function ClinicalRecord({
                   onAdd={() => setDialog({ kind: 'image' })}
                 />
               )}
+              {tab === 'lab' && <LabHistory orders={view.lab || []} />}
               {tab === 'radiology' && (
                 <RadiologyHistory
-                  studies={data.radiology || []}
+                  studies={view.radiology || []}
                   canReport={canReportRadiology}
                   onChanged={() => {
                     setImgRev((v) => v + 1);
@@ -238,7 +313,7 @@ export function ClinicalRecord({
         </div>
 
         {/* Action buttons */}
-        {canWrite && (
+        {writable && (
           <div className="clinical-footer">
             {tab === 'notes' && (
               <button className="button primary" onClick={() => setDialog({ kind: 'note' })}>
@@ -444,9 +519,11 @@ function SummaryTab({
   onEditPatient,
   onAddDiagnosis,
   onEditDiagnosis,
+  onOpenHistory,
 }: {
   data: PatientRecord;
   canWrite: boolean;
+  onOpenHistory: () => void;
   onEditPatient: () => void;
   onAddDiagnosis: () => void;
   onEditDiagnosis: (d: Diagnosis) => void;
@@ -565,36 +642,166 @@ function SummaryTab({
       <div className="panel summary-card span-full">
         <div className="section-title">
           <h3>Historial de ingresos</h3>
+          {data.admissions.length > 0 && (
+            <button className="button secondary" onClick={onOpenHistory}>
+              <HistoryIcon size={15} /> Ver historial
+            </button>
+          )}
         </div>
         {!data.admissions.length ? (
           <Empty title="Sin ingresos previos">
             No hay registros de ingresos anteriores para este paciente.
           </Empty>
         ) : (
-          <div className="admission-history">
-            {data.admissions.map((a) => (
-              <div key={a.id} className="history-row">
-                <div>
-                  <strong>{a.service}</strong>
-                  <span className="muted-text">
-                    {' '}
-                    ·{' '}
-                    {a.type === 'emergency'
-                      ? 'Urgencias'
-                      : a.type === 'outpatient'
-                        ? 'Consulta externa'
-                        : 'Hospitalización'}
-                  </span>
-                </div>
-                <span className="muted-text">{fmt(a.admittedAt)}</span>
-                <span className={`status-pill ${a.dischargedAt ? 'available' : 'occupied'}`}>
-                  {a.dischargedAt ? 'Alta' : 'Activo'}
-                </span>
-              </div>
-            ))}
-          </div>
+          <p className="muted-text">
+            {data.admissions.length === 1
+              ? '1 ingreso registrado'
+              : `${data.admissions.length} ingresos registrados`}
+            {data.admissions.some((a) => a.dischargedAt) &&
+              ` · última alta: ${fmtDay(
+                data.admissions.find((a) => a.dischargedAt)!.dischargedAt!,
+              )}`}
+            . Cada alta conserva sus notas, signos, diagnósticos y estudios.
+          </p>
         )}
       </div>
+    </div>
+  );
+}
+
+// ─── Selector de ingreso ──────────────────────────────────────────────────────
+function EpisodeBar({
+  admissions,
+  selected,
+  onSelect,
+}: {
+  admissions: Admission[];
+  selected: string;
+  onSelect: (id: string) => void;
+}) {
+  if (admissions.length < 2) return null;
+  return (
+    <div className="episode-bar" role="group" aria-label="Ver registros por ingreso">
+      <button
+        aria-pressed={selected === 'all'}
+        className={selected === 'all' ? 'selected' : ''}
+        onClick={() => onSelect('all')}
+      >
+        <strong>Todos los ingresos</strong>
+        <span>{admissions.length} en total</span>
+      </button>
+      {admissions.map((a) => (
+        <button
+          key={a.id}
+          aria-pressed={selected === a.id}
+          className={selected === a.id ? 'selected' : ''}
+          onClick={() => onSelect(a.id)}
+        >
+          <strong>
+            {a.dischargedAt
+              ? `${fmtDay(a.admittedAt)} – ${fmtDay(a.dischargedAt)}`
+              : `Ingreso actual · desde ${fmtDay(a.admittedAt)}`}
+          </strong>
+          <span>
+            {a.service} · {ADMISSION_TYPES[a.type] || a.type}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// ─── Pestaña historial ────────────────────────────────────────────────────────
+function HistoryTab({ data, onOpen }: { data: PatientRecord; onOpen: (id: string) => void }) {
+  if (!data.admissions.length)
+    return (
+      <Empty title="Sin ingresos registrados">
+        El historial se forma con cada ingreso y alta del paciente.
+      </Empty>
+    );
+  return (
+    <div className="history-timeline">
+      {data.admissions.map((a) => {
+        const r = recordFor(data, a.id);
+        const diagnoses = [...r.diagnoses].sort(
+          (x, y) => Number(y.isPrimary) - Number(x.isPrimary),
+        );
+        const summary = r.notes.find((n) => n.type === 'discharge_summary');
+        const labResults = (r.lab || []).flatMap((o) => o.items);
+        const abnormal = labResults.filter((i) => i.isAbnormal).length;
+        const counts = [
+          [r.notes.length, 'nota clínica', 'notas clínicas'],
+          [r.vitals.length, 'registro de signos', 'registros de signos'],
+          [(r.lab || []).length, 'orden de laboratorio', 'órdenes de laboratorio'],
+          [(r.radiology || []).length, 'estudio de imagen', 'estudios de imagen'],
+        ] as const;
+        return (
+          <article key={a.id} className={`history-card panel ${a.dischargedAt ? '' : 'current'}`}>
+            <div className="history-card-header">
+              <div>
+                <span className={`status-pill ${a.dischargedAt ? 'available' : 'occupied'}`}>
+                  {a.dischargedAt ? 'Alta' : 'Ingreso actual'}
+                </span>
+                <h3>
+                  {a.service} · {ADMISSION_TYPES[a.type] || a.type}
+                </h3>
+                <span className="muted-text">
+                  Ingreso: {fmt(a.admittedAt)}
+                  {a.dischargedAt ? ` · Alta: ${fmt(a.dischargedAt)}` : ''} · Estancia: {stay(a)}
+                  {a.bedCode ? ` · Cama ${a.bedCode}` : ''}
+                </span>
+              </div>
+              <button className="button secondary" onClick={() => onOpen(a.id)}>
+                Ver registros
+              </button>
+            </div>
+
+            <div className="history-section">
+              <h4>Diagnósticos</h4>
+              {!diagnoses.length ? (
+                <span className="muted-text">Sin diagnósticos registrados.</span>
+              ) : (
+                <ul className="history-diagnoses">
+                  {diagnoses.map((d) => (
+                    <li key={d.id}>
+                      <span className={`diag-badge ${d.type}`}>{diagLabel(d.type)}</span>
+                      <strong>{d.description}</strong>
+                      {d.code && <span className="muted-text"> · {d.code}</span>}
+                      {d.isPrimary && <span className="primary-badge">Principal</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {summary && (
+              <div className="history-section">
+                <h4>Resumen de alta</h4>
+                <p className="history-summary">
+                  {summary.content.length > 400
+                    ? `${summary.content.slice(0, 400).trimEnd()}…`
+                    : summary.content}
+                </p>
+              </div>
+            )}
+
+            <div className="history-counts">
+              {counts.map(([n, one, many]) => (
+                <span key={one} className={n ? '' : 'empty'}>
+                  {n} {n === 1 ? one : many}
+                </span>
+              ))}
+              {abnormal > 0 && (
+                <span className="abnormal">
+                  {abnormal === 1
+                    ? '1 resultado fuera de rango'
+                    : `${abnormal} resultados fuera de rango`}
+                </span>
+              )}
+            </div>
+          </article>
+        );
+      })}
     </div>
   );
 }
@@ -793,9 +1000,7 @@ function ImagesTab({
       ) : error ? (
         <ErrorNotice message={error} retry={() => setRetry((v) => v + 1)} />
       ) : !attachments.length ? (
-        <Empty title="Sin archivos adjuntos">
-          Sube radiografías, estudios u otros documentos.
-        </Empty>
+        <Empty title="Sin archivos adjuntos">Sube radiografías, estudios u otros documentos.</Empty>
       ) : (
         <div className="image-gallery">
           {attachments.map((a) => (
@@ -843,9 +1048,7 @@ function TriageTab({
             <Plus size={18} /> Registrar triage
           </button>
         )}
-        <Empty title="Sin evaluación de triage">
-          Registra la evaluación inicial del paciente.
-        </Empty>
+        <Empty title="Sin evaluación de triage">Registra la evaluación inicial del paciente.</Empty>
       </div>
     );
   const color = TRIAGE_COLORS[triage.level as TriageLevel];
@@ -1365,10 +1568,7 @@ function TriageForm({
         </label>
         <label>
           Notas adicionales
-          <input
-            value={form.notes}
-            onChange={(e) => setForm({ ...form, notes: e.target.value })}
-          />
+          <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
         </label>
         {error && <ErrorNotice message={error} />}
         <div className="dialog-actions">
@@ -1419,9 +1619,7 @@ export function TriageQueue({
     );
   if (error) return <ErrorNotice message={error} retry={() => setRev((v) => v + 1)} />;
   if (!queue.length)
-    return (
-      <Empty title="Cola vacía">No hay pacientes en espera de atención en urgencias.</Empty>
-    );
+    return <Empty title="Cola vacía">No hay pacientes en espera de atención en urgencias.</Empty>;
 
   return (
     <div className="triage-queue">

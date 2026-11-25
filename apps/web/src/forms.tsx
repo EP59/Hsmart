@@ -18,8 +18,7 @@ function useMutation() {
   ) {
     if (busy) return;
     const signature = JSON.stringify({ method, path, body });
-    if (attempt.current.signature !== signature)
-      attempt.current = { signature, key: newKey() };
+    if (attempt.current.signature !== signature) attempt.current = { signature, key: newKey() };
     setBusy(true);
     setError('');
     try {
@@ -455,13 +454,22 @@ export function DischargeForm({
     </Modal>
   );
 }
+type AdmissionFilter = 'all' | 'active' | 'inactive';
+const ADMISSION_FILTERS: { id: AdmissionFilter; label: string }[] = [
+  { id: 'all', label: 'Todos' },
+  { id: 'active', label: 'Con ingreso activo' },
+  { id: 'inactive', label: 'Sin ingreso activo' },
+];
+
 export function Patients({
+  admissions,
   onSelect,
   onCreate,
   onEdit,
   canCreate,
   onOpenRecord,
 }: {
+  admissions: Admission[];
   onSelect: (patient: Patient) => void;
   onCreate: () => void;
   onEdit?: (patient: Patient) => void;
@@ -469,15 +477,33 @@ export function Patients({
   onOpenRecord?: (patientId: string, patientName: string) => void;
 }) {
   const [search, setSearch] = useState(''),
+    [filter, setFilter] = useState<AdmissionFilter>('all'),
     [patients, setPatients] = useState<Patient[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
     [retry, setRetry] = useState(0);
+  // Active admissions arrive through the realtime snapshot, so the labels stay current.
+  const activeByPatient = new Map(admissions.map((a) => [a.patientId, a]));
+  const activeKey = admissions
+    .map((a) => a.patientId)
+    .sort()
+    .join(',');
+  // While filtering, reload when an admission starts or ends so the list stays correct.
+  const reloadKey = filter === 'all' ? '' : activeKey;
+  const visible = patients.filter((p) =>
+    filter === 'all'
+      ? true
+      : filter === 'active'
+        ? activeByPatient.has(p.id)
+        : !activeByPatient.has(p.id),
+  );
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     const timer = setTimeout(() => {
-      api<Patient[]>(`/patients?search=${encodeURIComponent(search)}`, {
+      const params = new URLSearchParams({ search });
+      if (filter !== 'all') params.set('admission', filter);
+      api<Patient[]>(`/patients?${params}`, {
         signal: controller.signal,
       })
         .then((data) => {
@@ -495,7 +521,7 @@ export function Patients({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [search, retry]);
+  }, [search, filter, reloadKey, retry]);
   return (
     <section className="panel">
       <div className="section-title">
@@ -518,6 +544,22 @@ export function Patients({
           onChange={(e) => setSearch(e.target.value)}
         />
       </label>
+      <div
+        className="filter-tabs patient-filter"
+        role="group"
+        aria-label="Filtrar pacientes por ingreso"
+      >
+        {ADMISSION_FILTERS.map((f) => (
+          <button
+            key={f.id}
+            aria-pressed={filter === f.id}
+            className={filter === f.id ? 'selected' : ''}
+            onClick={() => setFilter(f.id)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
       {loading ? (
         <div className="loading-line" role="status">
           <Spinner />
@@ -525,64 +567,87 @@ export function Patients({
         </div>
       ) : error ? (
         <ErrorNotice message={error} retry={() => setRetry(retry + 1)} />
-      ) : !patients.length ? (
-        <Empty title={search ? 'No encontramos coincidencias' : 'Sin pacientes registrados'}>
-          Prueba con otro nombre o registra un nuevo paciente.
+      ) : !visible.length ? (
+        <Empty
+          title={
+            search || filter !== 'all'
+              ? 'No encontramos coincidencias'
+              : 'Sin pacientes registrados'
+          }
+        >
+          {filter === 'active'
+            ? 'Ningún paciente de la búsqueda tiene un ingreso activo.'
+            : filter === 'inactive'
+              ? 'Todos los pacientes de la búsqueda tienen un ingreso activo.'
+              : 'Prueba con otro nombre o registra un nuevo paciente.'}
         </Empty>
       ) : (
         <div className="patient-list">
-          {patients.map((p) => (
-            <div className="patient-row" key={p.id}>
-              <span className="avatar" aria-hidden="true">
-                {p.givenName[0]}
-                {p.familyName[0] || ''}
-              </span>
-              <div>
-                <strong>
-                  {p.givenName} {p.familyName}
-                </strong>
-                <span>
-                  Exp. {String(p.recordNumber).padStart(6, '0')} ·{' '}
-                  {p.provisional
-                    ? 'Identidad provisional'
-                    : p.birthDate
-                      ? `Nacimiento: ${p.birthDate.split('-').reverse().join('/')}`
-                      : 'Nacimiento sin registrar'}
+          {visible.map((p) => {
+            const active = activeByPatient.get(p.id);
+            return (
+              <div className="patient-row" key={p.id}>
+                <span className="avatar" aria-hidden="true">
+                  {p.givenName[0]}
+                  {p.familyName[0] || ''}
                 </span>
-              </div>
-              <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
-                {canCreate && onEdit && (
-                  <button
-                    className="button secondary"
-                    style={{ gap: 6 }}
-                    onClick={() => onEdit(p)}
-                  >
-                    <Edit3 size={16} />
-                    Editar
-                  </button>
-                )}
-                {onOpenRecord && (
-                  <button
-                    className="button secondary"
-                    style={{ gap: 6 }}
-                    onClick={() => onOpenRecord(p.id, `${p.givenName} ${p.familyName}`)}
-                  >
-                    <Stethoscope size={16} />
-                    Expediente
-                  </button>
-                )}
-                {canCreate && (
-                  <button className="button primary" onClick={() => onSelect(p)}>
-                    Registrar ingreso
-                    <span className="sr-only">
-                      {' '}
-                      de {p.givenName} {p.familyName}
+                <div>
+                  <strong>
+                    {p.givenName} {p.familyName}
+                  </strong>
+                  <span>
+                    Exp. {String(p.recordNumber).padStart(6, '0')} ·{' '}
+                    {p.provisional
+                      ? 'Identidad provisional'
+                      : p.birthDate
+                        ? `Nacimiento: ${p.birthDate.split('-').reverse().join('/')}`
+                        : 'Nacimiento sin registrar'}
+                  </span>
+                  {active ? (
+                    <span className="status-pill occupied patient-status">
+                      Ingreso activo · {active.service}
+                      {active.bedCode ? ` · Cama ${active.bedCode}` : ' · Sin cama'}
                     </span>
-                  </button>
-                )}
+                  ) : (
+                    <span className="status-pill patient-status no-admission">
+                      Sin ingreso activo
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                  {canCreate && onEdit && (
+                    <button
+                      className="button secondary"
+                      style={{ gap: 6 }}
+                      onClick={() => onEdit(p)}
+                    >
+                      <Edit3 size={16} />
+                      Editar
+                    </button>
+                  )}
+                  {onOpenRecord && (
+                    <button
+                      className="button secondary"
+                      style={{ gap: 6 }}
+                      onClick={() => onOpenRecord(p.id, `${p.givenName} ${p.familyName}`)}
+                    >
+                      <Stethoscope size={16} />
+                      Expediente
+                    </button>
+                  )}
+                  {canCreate && !active && (
+                    <button className="button primary" onClick={() => onSelect(p)}>
+                      Registrar ingreso
+                      <span className="sr-only">
+                        {' '}
+                        de {p.givenName} {p.familyName}
+                      </span>
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

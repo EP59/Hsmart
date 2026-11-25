@@ -66,8 +66,9 @@ export class HospitalController {
   }
   @Get('patients') @Roles('admin', 'admission', 'nursing', 'doctor', 'lab', 'pharmacy') patients(
     @Query('search') search?: string,
+    @Query('admission') admission?: string,
   ) {
-    return this.hospital.patients(search);
+    return this.hospital.patients(search, admission);
   }
   @Post('patients') @Roles('admin', 'admission', 'doctor', 'nursing') patient(
     @Req() req: AuthRequest,

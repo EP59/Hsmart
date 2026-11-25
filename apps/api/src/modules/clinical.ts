@@ -72,6 +72,34 @@ export const radiologySelect = `SELECT r.id,r.admission_id AS "admissionId",a.pa
   JOIN users u ON u.id=r.ordered_by
   LEFT JOIN users ru ON ru.id=r.reported_by`;
 
+/** Lab order projection, shared by the lab worklist and the patient record. */
+const labOrderSelect = `SELECT lo.id,lo.admission_id AS "admissionId",
+  concat_ws(' ',p.given_name,p.family_name) AS "patientName",
+  p.record_number::int AS "recordNumber",
+  lo.ordered_by AS "orderedBy",u.name AS "orderedByName",
+  lo.ordered_at AS "orderedAt",lo.priority,lo.status,lo.notes,
+  lo.completed_at AS "completedAt"
+  FROM lab_orders lo
+  JOIN admissions a ON a.id=lo.admission_id
+  JOIN patients p ON p.id=a.patient_id
+  JOIN users u ON u.id=lo.ordered_by`;
+
+/** Loads every order's items in one query instead of one query per order. */
+async function withLabItems(db: Sql, orders: LabOrder[]) {
+  if (!orders.length) return orders;
+  const items = await db.query<LabOrderItem>(
+    `SELECT id,order_id AS "orderId",test_name AS "testName",test_code AS "testCode",
+     sample_type AS "sampleType",result_value AS "resultValue",result_unit AS "resultUnit",
+     reference_range AS "referenceRange",is_abnormal AS "isAbnormal",
+     resulted_at AS "resultedAt"
+     FROM lab_order_items WHERE order_id=ANY($1::uuid[])`,
+    [orders.map((o) => o.id)],
+  );
+  const byOrder = groupBy(items, 'orderId');
+  for (const order of orders) order.items = byOrder.get(order.id) || [];
+  return orders;
+}
+
 /** Maps constraint violations to the same human-readable errors used elsewhere. */
 async function friendly<T>(work: Promise<T>): Promise<T> {
   try {
@@ -146,7 +174,12 @@ export class ClinicalService {
       `SELECT a.id,a.patient_id AS "patientId",
        concat_ws(' ',p.given_name,p.family_name) AS "patientName",
        p.record_number::int AS "recordNumber",a.type,a.service,a.critical,
-       a.admitted_at AS "admittedAt",a.discharged_at AS "dischargedAt",b.code AS "bedCode"
+       a.admitted_at AS "admittedAt",a.discharged_at AS "dischargedAt",
+       CASE WHEN a.discharged_at IS NULL THEN b.code ELSE (
+         -- Discharge ends the bed assignment; past admissions show the last bed used.
+         SELECT lb.code FROM assignments lx JOIN beds lb ON lb.id=lx.bed_id
+         WHERE lx.admission_id=a.id ORDER BY lx.started_at DESC LIMIT 1
+       ) END AS "bedCode"
        FROM admissions a JOIN patients p ON p.id=a.patient_id
        LEFT JOIN assignments x ON x.admission_id=a.id AND x.ended_at IS NULL
        LEFT JOIN beds b ON b.id=x.bed_id
@@ -172,6 +205,7 @@ export class ClinicalService {
         diagnoses: [],
         triage,
         radiology: [],
+        lab: [],
       };
     }
 
@@ -193,7 +227,25 @@ export class ClinicalService {
       [admissionIds],
     );
 
-    return { patient, admissions, activeAdmission, notes, vitals, diagnoses, triage, radiology };
+    const lab = await withLabItems(
+      this.db,
+      await this.db.query<LabOrder>(
+        `${labOrderSelect} WHERE lo.admission_id=ANY($1::uuid[]) ORDER BY lo.ordered_at DESC`,
+        [admissionIds],
+      ),
+    );
+
+    return {
+      patient,
+      admissions,
+      activeAdmission,
+      notes,
+      vitals,
+      diagnoses,
+      triage,
+      radiology,
+      lab,
+    };
   }
 
   // ── Notas clínicas ────────────────────────────────────────────────────────
@@ -450,35 +502,14 @@ export class LabService {
   async orders(status?: string) {
     const filtered = !!status && status !== 'all';
     const orders = await this.db.query<LabOrder>(
-      `SELECT lo.id,lo.admission_id AS "admissionId",
-       concat_ws(' ',p.given_name,p.family_name) AS "patientName",
-       p.record_number::int AS "recordNumber",
-       lo.ordered_by AS "orderedBy",u.name AS "orderedByName",
-       lo.ordered_at AS "orderedAt",lo.priority,lo.status,lo.notes,
-       lo.completed_at AS "completedAt"
-       FROM lab_orders lo
-       JOIN admissions a ON a.id=lo.admission_id
-       JOIN patients p ON p.id=a.patient_id
-       JOIN users u ON u.id=lo.ordered_by
+      `${labOrderSelect}
        ${filtered ? 'WHERE lo.status=$1' : ''} ORDER BY
          CASE lo.priority WHEN 'stat' THEN 1 WHEN 'urgent' THEN 2 ELSE 3 END,
          lo.ordered_at DESC
        LIMIT 100`,
       filtered ? [status] : [],
     );
-    if (!orders.length) return orders;
-    // One query for every order's items instead of one query per order.
-    const items = await this.db.query<LabOrderItem>(
-      `SELECT id,order_id AS "orderId",test_name AS "testName",test_code AS "testCode",
-       sample_type AS "sampleType",result_value AS "resultValue",result_unit AS "resultUnit",
-       reference_range AS "referenceRange",is_abnormal AS "isAbnormal",
-       resulted_at AS "resultedAt"
-       FROM lab_order_items WHERE order_id=ANY($1::uuid[])`,
-      [orders.map((o) => o.id)],
-    );
-    const byOrder = groupBy(items, 'orderId');
-    for (const order of orders) order.items = byOrder.get(order.id) || [];
-    return orders;
+    return withLabItems(this.db, orders);
   }
 
   async createOrder(user: User, body: unknown) {

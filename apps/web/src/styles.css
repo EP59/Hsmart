@@ -366,33 +366,6 @@ a {
   background: var(--brand);
   border-radius: 50%;
 }
-.sidebar-note {
-  margin: 36px 5px 32px;
-  padding: 18px 15px;
-  background: var(--surface-muted);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-.note-icon {
-  width: 42px;
-  height: 42px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  color: var(--brand);
-  display: grid;
-  place-items: center;
-  margin-bottom: 14px;
-  background: var(--surface);
-}
-.sidebar-note strong {
-  display: block;
-  line-height: 1.5;
-}
-.sidebar-note p {
-  margin-top: 9px;
-  font-size: 16px;
-  color: var(--muted);
-}
 .sidebar-bottom {
   margin-top: auto;
 }
@@ -507,9 +480,6 @@ a {
   height: 6px;
   border-radius: 50%;
   background: var(--muted);
-}
-.demo-strip-end {
-  margin-left: auto;
 }
 .page-heading {
   display: flex;
@@ -1235,6 +1205,21 @@ dialog::backdrop {
 .patient-row > .button {
   margin-left: auto;
 }
+.patient-filter {
+  margin-top: 16px;
+}
+.patient-row > div > .patient-status {
+  align-self: flex-start;
+  font-size: 15px;
+  white-space: normal;
+}
+.patient-row > div > .patient-status.occupied {
+  color: var(--blue);
+}
+.patient-row > div > .patient-status.no-admission {
+  color: var(--muted);
+  background: var(--surface-muted);
+}
 .admissions-panel {
   margin-top: 24px;
 }
@@ -1450,18 +1435,12 @@ dialog::backdrop {
   .area-select select {
     max-width: none;
   }
-  .demo-strip-end {
-    display: none;
-  }
   .stat-note {
     align-items: flex-start;
     line-height: 1.4;
   }
   .stat-note svg {
     margin-top: 3px;
-  }
-  .sidebar-note {
-    margin-top: 24px;
   }
   .unit-row > div {
     align-items: flex-start;
@@ -1641,9 +1620,6 @@ dialog::backdrop {
   }
   .bed-body {
     min-height: 107px;
-  }
-  .sidebar-note {
-    margin-top: 24px;
   }
   .skip-link {
     left: 16px;
@@ -2433,6 +2409,137 @@ dialog::backdrop {
 .abnormal-value {
   color: var(--red);
   font-weight: 700;
+}
+/* ─── Historial por ingreso ──────────────────────────────────────────── */
+.episode-bar {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  margin-bottom: 16px;
+}
+.episode-bar button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+.episode-bar button span {
+  font-size: 14px;
+  color: var(--muted);
+}
+.episode-bar button:hover {
+  background: var(--surface-muted);
+}
+.episode-bar button.selected {
+  border-color: var(--brand);
+  background: var(--green-bg);
+  color: var(--brand);
+}
+.episode-closed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  background: var(--amber-bg);
+  color: var(--amber);
+  font-weight: 550;
+}
+.history-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.history-card {
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.history-card.current {
+  border-left-color: var(--blue);
+}
+.history-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.history-card-header > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.history-section h4 {
+  margin-bottom: 6px;
+  font-size: 15px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+.history-diagnoses {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.history-diagnoses li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.history-summary {
+  white-space: pre-wrap;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+.history-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.history-counts span {
+  font-size: 14px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+.history-counts span.empty {
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+.history-counts span.abnormal {
+  background: var(--red-bg);
+  color: var(--red);
+  font-weight: 600;
+}
+.lab-abnormal-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--red-bg);
+  color: var(--red);
+  font-weight: 600;
 }
 .priority-stat {
   background: var(--red-bg);

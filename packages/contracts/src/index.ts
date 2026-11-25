@@ -138,6 +138,7 @@ export interface PatientRecord {
   diagnoses: Diagnosis[];
   triage: TriageRecord | null;
   radiology: RadiologyOrder[];
+  lab: LabOrder[];
 }
 
 // ── Radiología ────────────────────────────────────────────────────────────────
