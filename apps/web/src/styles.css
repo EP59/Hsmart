@@ -346,23 +346,29 @@ a {
   border-radius: 8px;
   color: var(--muted);
   background: transparent;
-  font-size: 16px;
+  font-size: 15px;
   text-align: left;
   line-height: 1.5;
 }
 .nav-item.active {
   background: var(--green-bg);
   color: var(--brand);
-  font-weight: 650;
+  font-weight: 600;
 }
 .nav-item:hover {
   background: var(--surface-muted);
   color: var(--brand);
 }
+.nav-item {
+  position: relative;
+}
 .nav-current {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  translate: 0 -50%;
   width: 6px;
   height: 6px;
-  margin-left: auto;
   background: var(--brand);
   border-radius: 50%;
 }
@@ -1205,6 +1211,20 @@ dialog::backdrop {
 .patient-row > .button {
   margin-left: auto;
 }
+.patient-row > .patient-info {
+  flex: 1;
+  min-width: 0;
+}
+.patient-row > .patient-actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+.patient-actions .button {
+  gap: 6px;
+}
 .patient-filter {
   margin-top: 16px;
 }
@@ -1837,6 +1857,15 @@ dialog::backdrop {
     margin: 4px 0 0 50px;
     width: calc(100% - 50px);
   }
+  .patient-row > .patient-actions {
+    flex-basis: calc(100% - 50px);
+    min-width: 0;
+    margin-left: 50px;
+    justify-content: flex-start;
+  }
+  .patient-actions .button {
+    flex: 1 1 auto;
+  }
   .admission-row {
     gap: 13px;
   }
@@ -1908,10 +1937,12 @@ dialog::backdrop {
   overflow-x: auto;
 }
 .clinical-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 9px 16px;
+  gap: 7px;
+  padding: 9px 12px;
   border: 1px solid transparent;
   background: transparent;
   border-radius: 8px;
@@ -1975,7 +2006,7 @@ dialog::backdrop {
 }
 .vitals-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
   gap: 12px;
   margin-top: 14px;
 }
@@ -1983,7 +2014,7 @@ dialog::backdrop {
   background: var(--surface-muted);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 12px 14px;
+  padding: 12px 8px;
   text-align: center;
 }
 .vital-chip span {
@@ -1993,6 +2024,7 @@ dialog::backdrop {
   font-weight: 500;
 }
 .vital-chip strong {
+  white-space: nowrap;
   font-size: 20px;
   color: var(--text);
   font-weight: 700;
@@ -2129,7 +2161,9 @@ dialog::backdrop {
   border-radius: 12px;
   overflow: hidden;
   background: var(--surface);
-  transition: transform 0.15s, box-shadow 0.15s;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
 }
 .media-card:hover {
   transform: translateY(-2px);
@@ -2229,7 +2263,9 @@ dialog::backdrop {
   flex-direction: column;
   cursor: pointer;
   text-align: left;
-  transition: transform 0.15s, box-shadow 0.15s;
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
   overflow: hidden;
 }
 .image-thumb:hover {
@@ -2349,6 +2385,10 @@ dialog::backdrop {
   flex-direction: column;
   gap: 14px;
 }
+.lab-order-card.panel,
+.rx-card.panel {
+  padding: 0;
+}
 .lab-order-card,
 .rx-card {
   border: 1px solid var(--border);
@@ -2461,14 +2501,14 @@ dialog::backdrop {
 }
 .history-card {
   border: 1px solid var(--border);
-  border-left: 4px solid var(--border);
   border-radius: 12px;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
 .history-card.current {
-  border-left-color: var(--blue);
+  border-color: color-mix(in srgb, var(--blue) 40%, var(--border));
+  background: color-mix(in srgb, var(--blue-bg) 35%, var(--surface));
 }
 .history-card-header {
   display: flex;

@@ -56,6 +56,12 @@ const ADMISSION_TYPES: Record<string, string> = {
 };
 
 /** Days between admission and discharge (or now, for the current admission). */
+/** "Servicio · Tipo", without repeating a type that matches the service name. */
+function admissionTitle(a: Admission) {
+  const type = ADMISSION_TYPES[a.type] || a.type;
+  return type === a.service ? a.service : `${a.service} · ${type}`;
+}
+
 function stay(a: Admission) {
   const end = a.dischargedAt ? new Date(a.dischargedAt) : new Date();
   const days = Math.floor((end.getTime() - new Date(a.admittedAt).getTime()) / 86_400_000);
@@ -570,31 +576,31 @@ function SummaryTab({
             {lastVitals.temperature !== null && (
               <div className="vital-chip">
                 <Thermometer size={16} />
-                <span>{lastVitals.temperature}°C</span>
-                <label>Temp.</label>
+                <strong>{lastVitals.temperature}°C</strong>
+                <span>Temp.</span>
               </div>
             )}
             {lastVitals.heartRate !== null && (
               <div className="vital-chip">
                 <Heart size={16} />
-                <span>{lastVitals.heartRate} bpm</span>
-                <label>FC</label>
+                <strong>{lastVitals.heartRate} bpm</strong>
+                <span>FC</span>
               </div>
             )}
             {lastVitals.systolicBp !== null && (
               <div className="vital-chip">
                 <Activity size={16} />
-                <span>
+                <strong>
                   {lastVitals.systolicBp}/{lastVitals.diastolicBp}
-                </span>
-                <label>TA</label>
+                </strong>
+                <span>TA</span>
               </div>
             )}
             {lastVitals.oxygenSaturation !== null && (
               <div className="vital-chip">
                 <Activity size={16} />
-                <span>{lastVitals.oxygenSaturation}%</span>
-                <label>SpO₂</label>
+                <strong>{lastVitals.oxygenSaturation}%</strong>
+                <span>SpO₂</span>
               </div>
             )}
           </div>
@@ -702,9 +708,7 @@ function EpisodeBar({
               ? `${fmtDay(a.admittedAt)} – ${fmtDay(a.dischargedAt)}`
               : `Ingreso actual · desde ${fmtDay(a.admittedAt)}`}
           </strong>
-          <span>
-            {a.service} · {ADMISSION_TYPES[a.type] || a.type}
-          </span>
+          <span>{admissionTitle(a)}</span>
         </button>
       ))}
     </div>
@@ -742,9 +746,7 @@ function HistoryTab({ data, onOpen }: { data: PatientRecord; onOpen: (id: string
                 <span className={`status-pill ${a.dischargedAt ? 'available' : 'occupied'}`}>
                   {a.dischargedAt ? 'Alta' : 'Ingreso actual'}
                 </span>
-                <h3>
-                  {a.service} · {ADMISSION_TYPES[a.type] || a.type}
-                </h3>
+                <h3>{admissionTitle(a)}</h3>
                 <span className="muted-text">
                   Ingreso: {fmt(a.admittedAt)}
                   {a.dischargedAt ? ` · Alta: ${fmt(a.dischargedAt)}` : ''} · Estancia: {stay(a)}
@@ -1099,29 +1101,29 @@ function TriageTab({
             {triage.temperature && (
               <div className="vital-chip">
                 <Thermometer size={16} />
-                <span>{triage.temperature}°C</span>
-                <label>Temp.</label>
+                <strong>{triage.temperature}°C</strong>
+                <span>Temp.</span>
               </div>
             )}
             {triage.heartRate && (
               <div className="vital-chip">
                 <Heart size={16} />
-                <span>{triage.heartRate} bpm</span>
-                <label>FC</label>
+                <strong>{triage.heartRate} bpm</strong>
+                <span>FC</span>
               </div>
             )}
             {triage.systolicBp && (
               <div className="vital-chip">
                 <Activity size={16} />
-                <span>{triage.systolicBp}</span>
-                <label>TA sist.</label>
+                <strong>{triage.systolicBp}</strong>
+                <span>TA sist.</span>
               </div>
             )}
             {triage.oxygenSaturation && (
               <div className="vital-chip">
                 <Activity size={16} />
-                <span>{triage.oxygenSaturation}%</span>
-                <label>SpO₂</label>
+                <strong>{triage.oxygenSaturation}%</strong>
+                <span>SpO₂</span>
               </div>
             )}
           </div>

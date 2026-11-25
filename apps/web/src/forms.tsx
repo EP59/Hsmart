@@ -591,7 +591,7 @@ export function Patients({
                   {p.givenName[0]}
                   {p.familyName[0] || ''}
                 </span>
-                <div>
+                <div className="patient-info">
                   <strong>
                     {p.givenName} {p.familyName}
                   </strong>
@@ -614,7 +614,7 @@ export function Patients({
                     </span>
                   )}
                 </div>
-                <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                <div className="patient-actions">
                   {canCreate && onEdit && (
                     <button
                       className="button secondary"
