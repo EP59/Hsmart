@@ -4,6 +4,11 @@ import 'reflect-metadata';
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { backup, restore } from '../src/modules/backup';
+import { labAlert, matchesAllergy } from '../src/modules/care-rules';
 import type { AddressInfo } from 'node:net';
 import { INestApplication, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -21,6 +26,10 @@ import {
   RadiologyController,
 } from '../src/modules/clinical-controllers';
 import { RadiologyService } from '../src/modules/radiology';
+import { AuditInterceptor } from '../src/modules/audit';
+import { CareService, CareController } from '../src/modules/care';
+import { BillingService, BillingController } from '../src/modules/billing';
+import { AdminService, AdminController } from '../src/modules/admin';
 import { seed } from '../src/seed';
 
 class TestModule {}
@@ -32,6 +41,9 @@ Module({
     LabController,
     PharmacyController,
     RadiologyController,
+    CareController,
+    BillingController,
+    AdminController,
   ],
   providers: [
     {
@@ -50,6 +62,10 @@ Module({
     LabService,
     PharmacyService,
     RadiologyService,
+    AuditInterceptor,
+    CareService,
+    BillingService,
+    AdminService,
   ],
 })(TestModule);
 
@@ -93,7 +109,19 @@ before(async () => {
   app.use(cookieParser());
   await app.listen(0, '127.0.0.1');
   base = `http://127.0.0.1:${(app.getHttpServer().address() as AddressInfo).port}`;
-  for (const u of ['admin', 'doctor', 'enfermeria', 'limpieza', 'laboratorio', 'farmacia'])
+  for (const u of [
+    'admin',
+    'doctor',
+    'enfermeria',
+    'limpieza',
+    'laboratorio',
+    'farmacia',
+    'admision',
+    'direccion',
+    'facturacion',
+    'imagenologia',
+    'sistemas',
+  ])
     await login(u);
 });
 after(async () => {
@@ -635,5 +663,402 @@ describe('radiología', () => {
       impression: 'y',
     });
     assert.equal(res.status, 403);
+  });
+});
+
+async function newPatient(extra: object = {}) {
+  const r = await call('admin', 'POST', '/patients', {
+    givenName: 'Caso',
+    familyName: randomUUID().slice(0, 8),
+    ...extra,
+  });
+  assert.equal(r.status, 201);
+  return r.data.id as string;
+}
+const record = async (id: string) => (await call('doctor', 'GET', `/patients/${id}/record`)).data;
+const rx = (admissionId: string, drugName: string, overrideReason?: string) =>
+  call('doctor', 'POST', '/pharmacy/prescriptions', {
+    admissionId,
+    overrideReason,
+    items: [{ drugName, dose: '1', route: 'Oral', frequency: 'Cada 8 horas' }],
+  });
+
+describe('alergias y reglas clínicas', () => {
+  test('familias de alergias sin coincidencias parciales', () => {
+    assert.ok(matchesAllergy('Penicilina', 'Amoxicilina 500 mg'));
+    assert.ok(matchesAllergy('penicilinas', 'Ceftriaxona'));
+    assert.ok(matchesAllergy('AINEs', 'Ibuprofeno'));
+    assert.ok(!matchesAllergy('AINE', 'Lidocaína'));
+    assert.ok(!matchesAllergy('Penicilina', 'Paracetamol'));
+  });
+  test('interpreta rangos de referencia', () => {
+    const at = (resultValue: string, referenceRange: string) =>
+      labAlert('X', { resultValue, referenceRange, resultUnit: null, isAbnormal: false });
+    assert.equal(at('12,400', '4,500 - 11,000').abnormal, true);
+    assert.equal(at('94', '70 - 100').abnormal, false);
+    assert.equal(at('0,9', '0.6 - 1.2').abnormal, false);
+    assert.equal(at('300', '70-100 mg/dL').critical, true);
+    assert.equal(at('8', '<5').abnormal, true);
+    assert.equal(at('Negativo', 'Negativo').abnormal, false);
+  });
+  test('una alergia bloquea la receta salvo justificación', async () => {
+    const id = await newPatient();
+    assert.equal((await call('doctor', 'POST', `/patients/${id}/no-allergies`, {})).status, 201);
+    assert.equal((await record(id)).patient.noKnownAllergies, true);
+    const allergy = await call('enfermeria', 'POST', `/patients/${id}/health`, {
+      kind: 'allergy',
+      description: 'Penicilina',
+      severe: true,
+    });
+    assert.equal(allergy.status, 201);
+    const r = await record(id);
+    assert.equal(r.patient.noKnownAllergies, false);
+    assert.equal((await call('doctor', 'POST', `/patients/${id}/no-allergies`, {})).status, 409);
+    const blocked = await rx(id, 'Amoxicilina');
+    assert.equal(blocked.status, 409);
+    assert.equal(blocked.data.code, 'ALLERGY');
+    assert.equal((await rx(id, 'Amoxicilina', 'Prueba cutánea negativa')).status, 201);
+    assert.equal((await rx(id, 'Paracetamol')).status, 201);
+  });
+  test('la alergia se vuelve a revisar al dispensar', async () => {
+    const id = await newPatient();
+    const order = await rx(id, 'Ibuprofeno');
+    await call('doctor', 'POST', `/patients/${id}/health`, {
+      kind: 'allergy',
+      description: 'AINE',
+    });
+    const path = `/pharmacy/prescriptions/${order.data.id}/dispense`;
+    assert.equal((await call('farmacia', 'POST', path, {})).data.code, 'ALLERGY');
+    assert.equal(
+      (await call('farmacia', 'POST', path, { overrideReason: 'Confirmado con médico' })).status,
+      201,
+    );
+  });
+  test('signos críticos y laboratorio generan alertas que se atienden una vez', async () => {
+    const id = await newPatient();
+    const v = await call('enfermeria', 'POST', `/admissions/${id}/vitals`, {
+      oxygenSaturation: 82,
+    });
+    assert.equal(v.status, 201);
+    const mine = async () =>
+      (await call('doctor', 'GET', '/snapshot')).data.alerts.filter((a: any) => a.patientId === id);
+    assert.equal((await mine()).length, 1);
+    // Correcting the record withdraws its alert.
+    await call('enfermeria', 'PUT', `/vitals/${v.data.id}`, { oxygenSaturation: 97 });
+    assert.equal((await mine()).length, 0);
+    await call('doctor', 'POST', '/lab/orders', {
+      admissionId: id,
+      items: [{ testName: 'Glucosa' }],
+    });
+    const item = (await record(id)).lab[0].items[0].id;
+    await call('laboratorio', 'PUT', `/lab/items/${item}/result`, {
+      resultValue: '400',
+      referenceRange: '70 - 100',
+    });
+    const [alert] = await mine();
+    assert.equal(alert.critical, true);
+    assert.equal((await record(id)).lab[0].items[0].isAbnormal, true);
+    assert.equal((await call('doctor', 'POST', `/alerts/${alert.id}/ack`, {})).status, 201);
+    assert.equal((await call('doctor', 'POST', `/alerts/${alert.id}/ack`, {})).status, 409);
+    assert.equal((await call('laboratorio', 'GET', '/snapshot')).data.alerts.length, 0);
+  });
+  test('editar sin enviar datos adicionales los conserva', async () => {
+    const id = await newPatient({ bloodType: 'O+', insurer: 'Seguro X' });
+    await call('admin', 'PUT', `/patients/${id}`, { givenName: 'Otro', familyName: 'Nombre' });
+    assert.equal((await record(id)).patient.bloodType, 'O+');
+    await call('admin', 'PUT', `/patients/${id}`, {
+      givenName: 'Otro',
+      familyName: 'Nombre',
+      insurer: null,
+    });
+    assert.equal((await record(id)).patient.insurer, null);
+  });
+});
+
+describe('agenda y camas reservadas', () => {
+  const slot = (h: number) => new Date(Date.now() + 10 * 86_400_000 + h * 3_600_000).toISOString();
+  const book = async (patientId: string, startsAt: string, room = 'Consultorio 9') => {
+    const [doctor] = (await call('admision', 'GET', '/doctors')).data;
+    return call('admision', 'POST', '/appointments', {
+      patientId,
+      doctorId: doctor.id,
+      kind: 'consult',
+      specialty: 'Medicina interna',
+      room,
+      startsAt,
+      durationMin: 30,
+    });
+  };
+  test('impide empalmes y fechas pasadas; permite horarios contiguos', async () => {
+    const [a, b] = [await newPatient(), await newPatient()];
+    const start = slot(0);
+    assert.equal((await book(a, start)).status, 201);
+    assert.equal((await book(b, start, 'Otro')).status, 409);
+    const next = new Date(Date.parse(start) + 30 * 60_000).toISOString();
+    assert.equal((await book(b, next)).status, 201);
+    assert.equal((await book(b, new Date(Date.now() - 86_400_000).toISOString())).status, 409);
+  });
+  test('atender genera un solo cargo y solo el médico puede hacerlo', async () => {
+    const id = await newPatient();
+    const a = await book(id, slot(5));
+    const path = `/appointments/${a.data.id}/status`;
+    assert.equal((await call('admision', 'PUT', path, { status: 'done' })).status, 409);
+    assert.equal((await call('doctor', 'PUT', path, { status: 'done' })).status, 200);
+    assert.equal((await call('doctor', 'PUT', path, { status: 'done' })).status, 409);
+    const account = (await call('facturacion', 'GET', `/billing/accounts/${id}`)).data;
+    assert.equal(account.charges.length, 1);
+    assert.equal(account.balance, 600);
+  });
+  test('una cama reservada solo la ocupa su paciente; el alta cobra y agenda', async () => {
+    const [a, b] = [await newPatient(), await newPatient()];
+    const bed = (await call('admin', 'GET', '/snapshot')).data.beds.find(
+      (x: any) => x.status === 'available',
+    );
+    assert.equal(
+      (await call('admision', 'POST', `/beds/${bed.id}/reserve`, { patientId: a })).status,
+      201,
+    );
+    const seen = (await call('limpieza', 'GET', '/snapshot')).data.beds.find(
+      (x: any) => x.id === bed.id,
+    );
+    assert.equal(seen.status, 'reserved');
+    assert.equal(seen.reservedForName, null);
+    const assign = (p: string) =>
+      call('admision', 'POST', `/beds/${bed.id}/assign`, { admissionId: p });
+    assert.equal((await assign(b)).status, 409);
+    assert.equal((await assign(a)).status, 201);
+    const [doctor] = (await call('doctor', 'GET', '/doctors')).data;
+    const admission = (await record(a)).activeAdmission.id;
+    const out = await call('doctor', 'POST', `/admissions/${admission}/discharge`, {
+      summary: 'Evolución favorable',
+      followUp: { startsAt: slot(8), doctorId: doctor.id, room: 'Consultorio 3' },
+    });
+    assert.equal(out.status, 201);
+    const r = await record(a);
+    assert.equal(r.notes[0].type, 'discharge_summary');
+    const account = (await call('facturacion', 'GET', `/billing/accounts/${a}`)).data;
+    assert.equal(account.total, 1800);
+    await call('limpieza', 'POST', `/beds/${bed.id}/cleaning/complete`, { version: 1 });
+  });
+});
+
+describe('inventario y administración de medicamentos', () => {
+  test('dispensar descuenta, cobra y habilita la administración', async () => {
+    const id = await newPatient();
+    const med = await call('farmacia', 'POST', '/pharmacy/medications', {
+      name: 'Prueba',
+      presentation: 'Tableta',
+      minStock: 5,
+      unitPrice: 2.5,
+      expiresOn: null,
+    });
+    assert.equal(med.status, 201);
+    const stock = (quantity: number) =>
+      call('farmacia', 'POST', `/pharmacy/medications/${med.data.id}/stock`, {
+        quantity,
+        reason: 'Compra',
+      });
+    assert.equal((await stock(10)).status, 201);
+    assert.equal((await stock(-11)).status, 409);
+    const order = await rx(id, 'Prueba');
+    const itemId = (await record(id)).prescriptions[0].items[0].id;
+    const give = () =>
+      call('enfermeria', 'POST', `/prescription-items/${itemId}/administrations`, {
+        status: 'given',
+      });
+    assert.equal((await give()).status, 409);
+    const dispense = (quantity: number) =>
+      call('farmacia', 'POST', `/pharmacy/prescriptions/${order.data.id}/dispense`, {
+        items: [{ itemId, medicationId: med.data.id, quantity }],
+      });
+    assert.equal((await dispense(50)).status, 409);
+    assert.equal((await dispense(4)).status, 201);
+    const left = (await call('farmacia', 'GET', '/pharmacy/medications')).data.find(
+      (m: any) => m.id === med.data.id,
+    );
+    assert.equal(left.stock, 6);
+    assert.equal((await give()).status, 201);
+    assert.equal(
+      (
+        await call('enfermeria', 'POST', `/prescription-items/${itemId}/administrations`, {
+          status: 'refused',
+        })
+      ).status,
+      400,
+    );
+    assert.equal((await record(id)).administrations.length, 1);
+    assert.equal((await call('facturacion', 'GET', `/billing/accounts/${id}`)).data.total, 10);
+  });
+});
+
+describe('facturación', () => {
+  test('cargos, pagos y aseguradora mantienen el saldo', async () => {
+    const id = await newPatient({ insurer: 'Seguro X', policyNumber: 'P-1' });
+    const base = `/billing/accounts/${id}`;
+    const pay = (amount: number) =>
+      call('facturacion', 'POST', `${base}/payments`, { amount, method: 'cash' });
+    await call('facturacion', 'POST', `${base}/charges`, { code: 'CONSULTA', quantity: 1 });
+    assert.equal((await pay(700)).status, 409);
+    assert.equal((await pay(100.5)).status, 201);
+    const claim = await call('facturacion', 'POST', `${base}/claims`, { amount: 499.5 });
+    assert.equal(claim.status, 201);
+    assert.equal((await call('facturacion', 'POST', `${base}/claims`, { amount: 1 })).status, 409);
+    const step = (body: object) =>
+      call('facturacion', 'PUT', `/billing/claims/${claim.data.id}`, body);
+    assert.equal((await step({ status: 'paid' })).status, 409);
+    assert.equal((await step({ status: 'authorized' })).status, 409);
+    assert.equal((await step({ status: 'authorized', authorizationCode: 'A1' })).status, 200);
+    assert.equal((await step({ status: 'paid' })).status, 200);
+    const account = (await call('facturacion', 'GET', base)).data;
+    assert.equal(account.balance, 0);
+    assert.equal(
+      (await call('facturacion', 'POST', `/billing/charges/${account.charges[0].id}/void`, {}))
+        .status,
+      409,
+    );
+    assert.equal((await call('doctor', 'GET', base)).status, 403);
+  });
+});
+
+describe('dirección, sistemas e interoperabilidad', () => {
+  test('cada perfil ve solo lo suyo', async () => {
+    const id = await newPatient();
+    for (const u of ['direccion', 'facturacion', 'sistemas', 'imagenologia', 'limpieza'])
+      assert.equal((await call(u, 'GET', `/patients/${id}/record`)).status, 403, u);
+    for (const u of ['direccion', 'facturacion', 'sistemas']) {
+      const s = (await call(u, 'GET', '/snapshot')).data;
+      assert.deepEqual(s.admissions, []);
+      assert.ok(s.beds.every((b: any) => b.patientName === null));
+    }
+    assert.equal((await call('imagenologia', 'GET', '/radiology/orders')).status, 200);
+    assert.equal((await call('imagenologia', 'GET', '/lab/orders')).status, 403);
+  });
+  test('indicadores', async () => {
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const r = await call('direccion', 'GET', `/reports?from=${day(-7)}&to=${day(1)}`);
+    assert.equal(r.status, 200);
+    assert.ok(r.data.admissions > 0 && r.data.beds.total === 12 && r.data.byDay.length === 9);
+    assert.equal((await call('direccion', 'GET', `/reports?from=x&to=y`)).status, 400);
+    assert.equal(
+      (await call('enfermeria', 'GET', `/reports?from=${day(-7)}&to=${day(1)}`)).status,
+      403,
+    );
+  });
+  test('los indicadores respetan el día local del hospital', async () => {
+    const id = await newPatient();
+    await call('admin', 'POST', '/admissions', {
+      patientId: id,
+      type: 'emergency',
+      service: 'Urgencias',
+    });
+    // 23:30 on March 1 in Mexico City is already March 2 in UTC.
+    await app
+      .get(Database)
+      .query("UPDATE admissions SET admitted_at='2020-03-02T05:30:00Z' WHERE patient_id=$1", [id]);
+    const on = async (day: string) =>
+      (await call('direccion', 'GET', `/reports?from=${day}&to=${day}`)).data;
+    assert.equal((await on('2020-03-01')).admissions, 1);
+    assert.equal((await on('2020-03-01')).byDay[0].value, 1);
+    assert.equal((await on('2020-03-02')).admissions, 0);
+  });
+  test('sistemas administra usuarios sin escalar privilegios', async () => {
+    const user = { username: 'nuevo.usuario', name: 'Nuevo', password: 'Segura-2026-x' };
+    const make = (role: string) => call('sistemas', 'POST', '/admin/users', { ...user, role });
+    assert.equal((await make('admin')).status, 403);
+    const created = await make('nursing');
+    assert.equal(created.status, 201);
+    assert.equal((await make('nursing')).status, 409);
+    const path = `/admin/users/${created.data.id}`;
+    const edit = { name: 'Nuevo', active: true };
+    assert.equal((await call('sistemas', 'PUT', path, { ...edit, role: 'admin' })).status, 403);
+    assert.equal(
+      (await call('sistemas', 'PUT', path, { ...edit, role: 'nursing', active: false })).status,
+      200,
+    );
+    const off = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: user.username, password: user.password }),
+    });
+    assert.equal(off.status, 401);
+    const users = (await call('sistemas', 'GET', '/admin/users')).data;
+    assert.ok(users.every((u: any) => !('password_hash' in u)));
+  });
+  test('la bitácora registra consultas y conserva la versión anterior', async () => {
+    const id = await newPatient();
+    const note = await call('doctor', 'POST', `/admissions/${id}/notes`, {
+      type: 'evolution',
+      content: 'Original',
+    });
+    await call('doctor', 'PUT', `/notes/${note.data.id}`, {
+      type: 'evolution',
+      content: 'Corregida',
+    });
+    await record(id);
+    const [row] = await app
+      .get(Database)
+      .query("SELECT details FROM audit_log WHERE entity_id=$1 AND action LIKE 'PUT%'", [
+        note.data.id,
+      ]);
+    assert.equal(row.details.previous.content, 'Original');
+    const log = (await call('sistemas', 'GET', '/admin/audit')).data;
+    assert.ok(log.some((l: any) => l.action === 'GET patients/:id/record'));
+    assert.ok(!JSON.stringify(log).includes('Original'));
+  });
+  test('exporta FHIR R4 con alergias', async () => {
+    const id = await newPatient({ sex: 'female' });
+    await call('doctor', 'POST', `/patients/${id}/health`, {
+      kind: 'allergy',
+      description: 'Látex',
+    });
+    const r = await call('doctor', 'GET', `/patients/${id}/fhir`);
+    assert.equal(r.data.resourceType, 'Bundle');
+    const types = r.data.entry.map((e: any) => e.resource.resourceType);
+    assert.ok(types.includes('Patient') && types.includes('AllergyIntolerance'));
+  });
+  test('consentimientos, cierre de triage y migración repetible', async () => {
+    const id = await newPatient();
+    const consent = await call('enfermeria', 'POST', `/patients/${id}/consents`, {
+      title: 'Cirugía',
+      signedBy: 'Paciente',
+    });
+    assert.equal(consent.status, 201);
+    assert.equal((await record(id)).consents.length, 1);
+    const t = await call('enfermeria', 'POST', '/triage', {
+      patientId: id,
+      level: 3,
+      chiefComplaint: 'Fiebre',
+      discriminator: 'Fiebre',
+    });
+    assert.equal((await call('doctor', 'POST', `/triage/${t.data.id}/close`, {})).status, 201);
+    const queue = (await call('doctor', 'GET', '/triage')).data;
+    assert.ok(!queue.some((q: any) => q.id === t.data.id));
+    // Migrations run at every start, with the new roles and bed states already stored.
+    await app.get(Database).migrate();
+  });
+  test('un respaldo se restaura completo en otra base', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'hsmart-'));
+    const source = app.get(Database);
+    const name = await backup(source, dir);
+    const copy = await new Database().open(true);
+    try {
+      await copy.migrate();
+      await restore(copy, join(dir, name));
+      for (const t of [
+        'users',
+        'patients',
+        'charges',
+        'audit_log',
+        'health_items',
+        'lab_order_items',
+      ]) {
+        const sql = `SELECT COUNT(*)::int n, md5(string_agg(t::text,'|' ORDER BY t::text)) h FROM ${t} t`;
+        assert.deepEqual(await copy.query(sql), await source.query(sql), t);
+      }
+    } finally {
+      await copy.onModuleDestroy();
+      await rm(dir, { recursive: true });
+    }
   });
 });

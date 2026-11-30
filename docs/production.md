@@ -10,7 +10,7 @@ Esta entrega es una base ejecutable para evaluación; el despliegue hospitalario
 2. Definir `NODE_ENV=production`, `DEMO_MODE=false`, `DATABASE_MODE=postgres`, un `JWT_SECRET` aleatorio de al menos 32 caracteres y credenciales propias de base de datos.
 3. Configurar `WEB_ORIGIN=https://dominio-del-hospital` y terminar TLS en un proxy o balanceador delante del servicio web. El proxy debe admitir WebSockets. La cookie Secure requiere HTTPS.
 4. Aprovisionar una instancia PostgreSQL, aplicar la migración con `npm run db:migrate` y configurar `AUTO_MIGRATE=false` para el arranque habitual.
-5. Aprovisionar usuarios y catálogo mediante un proceso administrativo controlado. La consola de administración y la integración con el proveedor de identidad aún están pendientes; el seed de demostración no se utiliza para esto.
+5. Aprovisionar usuarios y catálogo mediante un proceso administrativo controlado. La integración con un proveedor de identidad aún está pendiente; el seed de demostración no se utiliza para esto.
 6. Levantar API y web, comprobar `/api/health`, verificar acceso por rol, realizar una restauración de respaldo y ensayar el procedimiento de contingencia.
 
 El repositorio no incluye contenedores, certificados, balanceador, alta disponibilidad ni aprovisionamiento de usuarios; esos elementos deben definirse para el entorno de despliegue.
@@ -28,19 +28,6 @@ El repositorio no incluye contenedores, certificados, balanceador, alta disponib
 - Integración: acuerdos HL7/FHIR, LIS y RIS/PACS, identidad maestra, vocabularios, reconciliación, validación y monitoreo de mensajes.
 - Cumplimiento: identificar jurisdicción y obligaciones aplicables con responsables clínicos, de privacidad y jurídicos. Este repositorio no declara cumplimiento regulatorio.
 
-## Siguientes módulos y esfuerzo
+## Estado de los módulos
 
-Rangos iniciales por persona con experiencia y disponibilidad de validación clínica; no son compromisos de calendario ni incluyen certificaciones o esperas de proveedores.
-
-| Módulo                      | Trabajo restante                                                           | Estimación                |
-| --------------------------- | -------------------------------------------------------------------------- | ------------------------- |
-| Administración              | Usuarios, permisos por área, catálogo y reservas de camas                  | 2–4 semanas               |
-| Urgencias y triage          | Evaluaciones, cola, reevaluación, asignación y protocolos configurables    | 3–5 semanas               |
-| Consulta e historia clínica | Citas, notas versionadas, alergias, antecedentes, signos vitales           | 5–8 semanas               |
-| Laboratorio e imagenología  | Órdenes, resultados, alertas confirmadas, documentos y conectores          | 4–8 semanas + proveedores |
-| Farmacia                    | Catálogo, inventario, prescripción y administración con validación clínica | 4–8 semanas               |
-| Facturación básica          | Cargos, cuentas, pagos y conciliación                                      | 3–5 semanas               |
-| Indicadores                 | Definiciones, agregación, filtros y calidad de datos                       | 2–3 semanas               |
-| Endurecimiento transversal  | Seguridad, disponibilidad, recuperación y validación de operación          | 4–8 semanas iniciales     |
-
-La primera interfaz incluye conteos operativos derivados de la consulta actual. Los indicadores históricos requieren eventos y definiciones acordadas antes de calcular tiempos de espera, ocupación temporal o rotación de camas.
+Usuarios, agenda, alergias y antecedentes, alertas, inventario, administración de medicamentos, reservas de cama, consentimientos, facturación básica, indicadores, bitácora, respaldos y exportación FHIR están implementados (ver README). Siguen pendientes los puntos de «Antes de producción» que dependen de infraestructura, proveedores o validación clínica.

@@ -2684,3 +2684,339 @@ dialog::backdrop {
 .radiology-impression {
   font-weight: 600;
 }
+
+/* ── Inicio, listas, agenda, facturación e indicadores ──────────────────── */
+.home-title {
+  margin-bottom: 16px;
+}
+.home-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 16px;
+}
+.home-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 150px;
+  padding: 22px;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.home-card svg {
+  color: var(--brand);
+  margin-bottom: 6px;
+}
+.home-card strong {
+  font-size: 18px;
+}
+.home-card span {
+  color: var(--muted);
+}
+.home-card em {
+  margin-top: auto;
+  font-style: normal;
+  font-size: 14px;
+  color: var(--brand);
+}
+.home-card:hover {
+  border-color: var(--brand);
+}
+.home-card.primary-card {
+  border: 2px solid var(--brand);
+  background: var(--green-bg);
+}
+.home-attention {
+  margin-bottom: 28px;
+}
+.home-attention h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.alert-row,
+.data-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.alert-row {
+  padding-left: 14px;
+  border-left: 4px solid var(--amber);
+}
+.alert-row.critical {
+  border-left-color: var(--red);
+}
+.alert-row > div,
+.row-main {
+  flex: 1 1 220px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.alert-row > div > span,
+.row-main > span {
+  display: block;
+  font-size: 14.5px;
+  color: var(--muted);
+}
+.alert-row .status-pill {
+  display: inline-flex;
+  margin-left: 8px;
+}
+.row-list {
+  margin-top: 12px;
+}
+.row-time {
+  min-width: 84px;
+}
+.data-row.inactive {
+  opacity: 0.6;
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.row-actions .button,
+.alert-row .button,
+.data-row .button {
+  min-height: 40px;
+  padding: 7px 14px;
+}
+.day-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0;
+}
+.day-nav input {
+  width: 170px;
+}
+.tile-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 14px;
+  margin: 18px 0;
+}
+.tile {
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.tile span,
+.tile small {
+  display: block;
+  color: var(--muted);
+}
+.tile strong {
+  display: block;
+  margin: 4px 0;
+  font-size: 25px;
+}
+.block-title {
+  margin-top: 28px;
+}
+.report-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 18px;
+  margin-top: 18px;
+}
+.bars {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) 34px;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 0;
+}
+.bars strong {
+  text-align: right;
+}
+.bar-track span {
+  display: block;
+  height: 14px;
+  border-radius: 0 4px 4px 0;
+  background: var(--blue);
+}
+.columns {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 140px;
+  margin-top: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.columns > div {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.columns > div > span {
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: var(--blue);
+}
+.columns > div:hover {
+  background: var(--surface-muted);
+}
+.columns-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+}
+.allergy-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 24px;
+  font-size: 14.5px;
+}
+.allergy-banner svg {
+  flex-shrink: 0;
+}
+.allergy-banner.danger {
+  color: var(--red);
+  background: var(--red-bg);
+}
+.allergy-banner.unknown {
+  color: var(--amber);
+  background: var(--amber-bg);
+}
+.allergy-banner.ok {
+  color: var(--green);
+  background: var(--green-bg);
+}
+.sub-tabs {
+  margin-bottom: 20px;
+}
+.more-fields {
+  margin-top: 16px;
+}
+.more-fields summary {
+  cursor: pointer;
+  padding: 10px 0;
+  font-weight: 600;
+  color: var(--brand);
+}
+.override-field {
+  display: block;
+  margin-top: 16px;
+  color: var(--red);
+}
+.picker-results button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 13px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+.picker-results button:hover {
+  background: var(--surface-muted);
+}
+.status-pill.reserved,
+.bed-card.reserved .bed-number {
+  color: var(--blue);
+}
+:root[data-theme='dark'] .filter-tabs button.selected {
+  color: #10241f;
+}
+.sidebar {
+  overflow-y: auto;
+}
+@media print {
+  .sidebar,
+  .topbar,
+  .page-heading,
+  .demo-strip,
+  .page-footer,
+  .no-print {
+    display: none !important;
+  }
+  .workspace {
+    margin: 0 !important;
+  }
+}
+
+.rx-items .rx-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.rx-item .rx-dose {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.rx-item .form-grid {
+  width: 100%;
+}
+.bed-card-footer > .text-button {
+  width: 100%;
+  padding: 8px 16px;
+  text-align: left;
+}
+.nav-group + .nav-group {
+  margin-top: 10px;
+}
+.nav-group .nav-item {
+  min-height: 42px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.nav-group .nav-label {
+  margin-bottom: 2px;
+}
+.clinical-tabs,
+.clinical-header,
+.allergy-banner {
+  flex-shrink: 0;
+}
+.summary-card {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .fhir-button {
+    display: none;
+  }
+  .clinical-overlay {
+    padding: 6px;
+  }
+  .clinical-body {
+    padding: 14px;
+  }
+  .summary-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .summary-grid .span-full {
+    grid-column: auto;
+  }
+}

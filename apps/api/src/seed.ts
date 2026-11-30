@@ -16,6 +16,10 @@ export async function seed(db: Database) {
       ['doctor', 'Dr. Ramírez · Médico', 'doctor'],
       ['laboratorio', 'Lab. Torres · Laboratorio', 'lab'],
       ['farmacia', 'Farm. Ríos · Farmacia', 'pharmacy'],
+      ['direccion', 'Dra. Salas · Dirección', 'director'],
+      ['facturacion', 'Marta · Facturación', 'billing'],
+      ['imagenologia', 'Téc. Vera · Imagenología', 'imaging'],
+      ['sistemas', 'Óscar · Sistemas', 'it'],
     ])
       await tx.query(
         'INSERT INTO users(id,username,name,role,password_hash) VALUES($1,$2,$3,$4,$5) ON CONFLICT(username) DO NOTHING',
@@ -40,7 +44,8 @@ export async function seed(db: Database) {
       for (let i = 0; i < 12; i++) {
         const id = randomUUID();
         const area = i < 6 ? 'Medicina interna' : i < 9 ? 'Cirugía general' : 'Urgencias';
-        const status = i < 5 || i === 9 ? 'occupied' : i === 7 || i === 10 ? 'cleaning' : 'available';
+        const status =
+          i < 5 || i === 9 ? 'occupied' : i === 7 || i === 10 ? 'cleaning' : 'available';
         await tx.query('INSERT INTO beds(id,code,area,floor,status) VALUES($1,$2,$3,$4,$5)', [
           id,
           `${i < 9 ? 'H' : 'U'}-${101 + i}`,
@@ -75,14 +80,21 @@ export async function seed(db: Database) {
         } else if (status === 'cleaning') {
           await tx.query(
             'INSERT INTO cleaning_tasks(id,bed_id,started_at,started_by) VALUES($1,$2,$3,$4)',
-            [randomUUID(), id, i === 7 ? new Date().toISOString() : null, i === 7 ? admin.id : null],
+            [
+              randomUUID(),
+              id,
+              i === 7 ? new Date().toISOString() : null,
+              i === 7 ? admin.id : null,
+            ],
           );
         }
       }
     }
 
     // 2. Poblar historias clínicas y casos si aún no existen
-    const [{ notesCount }] = await tx.query('SELECT COUNT(*)::int AS "notesCount" FROM clinical_notes');
+    const [{ notesCount }] = await tx.query(
+      'SELECT COUNT(*)::int AS "notesCount" FROM clinical_notes',
+    );
     if (notesCount === 0) {
       const activeAdmissions = await tx.query(
         `SELECT a.id, a.patient_id AS "patientId", p.given_name AS "givenName", p.family_name AS "familyName", a.critical, a.service
@@ -100,7 +112,11 @@ export async function seed(db: Database) {
           : adm.service === 'Medicina interna'
             ? 'Neumonía adquirida en la comunidad, lóbulo inferior derecho'
             : 'Colecistitis aguda litiásica en fase de resolución';
-        const diagCode = isCritical ? 'S06.0' : adm.service === 'Medicina interna' ? 'J18.9' : 'K80.0';
+        const diagCode = isCritical
+          ? 'S06.0'
+          : adm.service === 'Medicina interna'
+            ? 'J18.9'
+            : 'K80.0';
 
         await tx.query(
           `INSERT INTO diagnoses(id,admission_id,recorded_by,code,description,type,is_primary)
@@ -124,7 +140,9 @@ export async function seed(db: Database) {
             isCritical ? 94.5 : 98.0,
             72.5,
             168.0,
-            isCritical ? 'Paciente con cefalea leve, orientado en 3 esferas.' : 'Signos vitales dentro de parámetros normales.',
+            isCritical
+              ? 'Paciente con cefalea leve, orientado en 3 esferas.'
+              : 'Signos vitales dentro de parámetros normales.',
           ],
         );
 
@@ -178,7 +196,9 @@ Paciente refiere mejoría clínica respecto al ingreso. Disminución de la disne
             adm.id,
             nurseId,
             isCritical ? 2 : 3,
-            isCritical ? 'Traumatismo craneoencefálico con cefalea intensa' : 'Fiebre persistente y dificultad respiratoria leve',
+            isCritical
+              ? 'Traumatismo craneoencefálico con cefalea intensa'
+              : 'Fiebre persistente y dificultad respiratoria leve',
             isCritical ? 'Dolor severo' : 'Alza térmica persistente',
             isCritical ? 37.8 : 36.8,
             isCritical ? 98 : 76,
@@ -228,14 +248,7 @@ Paciente refiere mejoría clínica respecto al ingreso. Disminución de la disne
            ($4,$2,'Plaquetas','PLT','Sangre total','245,000','/mm³','150,000 - 450,000',false,NOW()),
            ($5,$2,'Glucosa en ayuno','GLU','Suero','94','mg/dL','70 - 100',false,NOW()),
            ($6,$2,'Creatinina sérica','CREAT','Suero','0.9','mg/dL','0.6 - 1.2',false,NOW())`,
-          [
-            randomUUID(),
-            labOrderId,
-            randomUUID(),
-            randomUUID(),
-            randomUUID(),
-            randomUUID(),
-          ],
+          [randomUUID(), labOrderId, randomUUID(), randomUUID(), randomUUID(), randomUUID()],
         );
 
         // Prescripción de farmacia
@@ -274,7 +287,12 @@ Paciente refiere mejoría clínica respecto al ingreso. Disminución de la disne
           await tx.query(
             `INSERT INTO radiology_orders(id,admission_id,ordered_by,modality,study,body_region,priority,clinical_indication,contrast)
              VALUES($1,$2,$3,'ct','Tomografía simple de cráneo','Cráneo','stat',$4,false)`,
-            [id, adm.id, docId, 'TCE moderado con pérdida transitoria de la conciencia. Descartar hemorragia.'],
+            [
+              id,
+              adm.id,
+              docId,
+              'TCE moderado con pérdida transitoria de la conciencia. Descartar hemorragia.',
+            ],
           );
         } else if (adm.service === 'Medicina interna') {
           await tx.query(
@@ -304,6 +322,43 @@ Paciente refiere mejoría clínica respecto al ingreso. Disminución de la disne
           );
         }
       }
+    }
+
+    // 4. Inventario, alergias y agenda, también para bases creadas antes de estos módulos
+    const [{ medCount }] = await tx.query('SELECT COUNT(*)::int AS "medCount" FROM medications');
+    if (medCount === 0) {
+      for (const [name, presentation, stock, min, price] of [
+        ['Ceftriaxona', 'Frasco ámpula 1 g', 80, 20, 95],
+        ['Paracetamol', 'Tableta 500 mg', 500, 100, 2.5],
+        ['Omeprazol', 'Frasco ámpula 40 mg', 12, 20, 60],
+        ['Amoxicilina', 'Cápsula 500 mg', 240, 60, 4],
+        ['Ibuprofeno', 'Tableta 400 mg', 300, 80, 3],
+        ['Metformina', 'Tableta 850 mg', 200, 60, 2],
+      ] as const)
+        await tx.query(
+          "INSERT INTO medications(id,name,presentation,stock,min_stock,unit_price,expires_on) VALUES($1,$2,$3,$4,$5,$6,CURRENT_DATE+INTERVAL '1 year')",
+          [randomUUID(), name, presentation, stock, min, price],
+        );
+      const patientId = randomUUID();
+      await tx.query(
+        `INSERT INTO patients(id,given_name,family_name,birth_date,sex,blood_type,phone,emergency_contact,insurer,policy_number)
+         VALUES($1,'Carmen','Ortega Luna','1972-03-09','female','O+','462 000 0000','Raúl Ortega (hermano)','Seguros Ejemplo','SE-2044')`,
+        [patientId],
+      );
+      for (const [kind, description, detail, severe] of [
+        ['allergy', 'Penicilina', 'Anafilaxia', true],
+        ['condition', 'Diabetes tipo 2', 'Desde 2015', false],
+        ['medication', 'Metformina', '850 mg cada 12 horas', false],
+      ] as const)
+        await tx.query(
+          'INSERT INTO health_items(id,patient_id,kind,description,detail,severe,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7)',
+          [randomUUID(), patientId, kind, description, detail, severe, admin.id],
+        );
+      await tx.query(
+        `INSERT INTO appointments(id,patient_id,doctor_id,kind,specialty,room,starts_at,reason,created_by)
+         VALUES($1,$2,$3,'consult','Medicina interna','Consultorio 1',date_trunc('hour',NOW())+INTERVAL '1 hour','Control de diabetes',$4)`,
+        [randomUUID(), patientId, doctor?.id || admin.id, admin.id],
+      );
     }
   });
 }

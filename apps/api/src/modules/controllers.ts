@@ -64,10 +64,9 @@ export class HospitalController {
   @Get('snapshot') snapshot(@Req() req: AuthRequest) {
     return this.hospital.snapshot(req.user);
   }
-  @Get('patients') @Roles('admin', 'admission', 'nursing', 'doctor', 'lab', 'pharmacy') patients(
-    @Query('search') search?: string,
-    @Query('admission') admission?: string,
-  ) {
+  @Get('patients')
+  @Roles('admin', 'admission', 'nursing', 'doctor', 'lab', 'pharmacy', 'billing', 'imaging')
+  patients(@Query('search') search?: string, @Query('admission') admission?: string) {
     return this.hospital.patients(search, admission);
   }
   @Post('patients') @Roles('admin', 'admission', 'doctor', 'nursing') patient(
@@ -108,12 +107,21 @@ export class HospitalController {
   ) {
     return this.hospital.assign(req.user, key, id, body);
   }
+  @Post('beds/:id/reserve') @Roles('admin', 'admission', 'nursing', 'doctor') reserve(
+    @Req() req: AuthRequest,
+    @Headers('idempotency-key') key: string,
+    @Param('id') id: string,
+    @Body() body: unknown,
+  ) {
+    return this.hospital.reserve(req.user, key, id, body);
+  }
   @Post('admissions/:id/discharge') @Roles('admin', 'nursing', 'doctor', 'admission') discharge(
     @Req() req: AuthRequest,
     @Headers('idempotency-key') key: string,
     @Param('id') id: string,
+    @Body() body: unknown,
   ) {
-    return this.hospital.discharge(req.user, key, id);
+    return this.hospital.discharge(req.user, key, id, body);
   }
   @Post('beds/:id/cleaning/start') @Roles('admin', 'cleaning', 'nursing') start(
     @Req() req: AuthRequest,

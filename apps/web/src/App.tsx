@@ -31,24 +31,41 @@ import {
   AlertTriangle,
   Edit3,
   Stethoscope,
+  BarChart3,
+  CalendarDays,
+  ReceiptText,
+  Settings,
 } from 'lucide-react';
 import type { Admission, Bed, BedStatus, Patient, User } from '@hsmart/contracts';
 import { BED_LABELS, ROLE_LABELS } from '@hsmart/contracts';
 import { api } from './api';
 import { Brand, Empty, ErrorNotice, Skeleton, Spinner, Success } from './components';
-import { AdmissionForm, BedAction, DischargeForm, PatientForm, Patients } from './forms';
-import { ClinicalDirectory, ClinicalRecord, TriageQueue } from './clinical';
-import { PharmacyModule } from './labpharmacy';
+import {
+  AdmissionForm,
+  BedAction,
+  DischargeForm,
+  PatientForm,
+  Patients,
+  ReserveForm,
+} from './forms';
+import { ClinicalRecord, TriageQueue } from './clinical';
+import { PharmacySection } from './labpharmacy';
 import { DiagnosticsSection } from './radiology';
+import { ACCESS, AlertsModal, Home } from './home';
+import type { View } from './home';
+import { Agenda } from './agenda';
+import { Billing } from './billing';
+import { Admin, PasswordButton, Reports } from './management';
 import { useHospital } from './useHospital';
 
-type View = 'overview' | 'beds' | 'patients' | 'clinical' | 'lab' | 'pharmacy' | 'triage';
 type Dialog =
   | { kind: 'patient'; patient?: Patient }
   | { kind: 'admission'; patient?: Patient; admission?: Admission }
   | { kind: 'bed'; bed: Bed; action: 'assign' | 'start' | 'complete' }
   | { kind: 'discharge'; admission: Admission }
   | { kind: 'record'; patientId: string; patientName: string }
+  | { kind: 'reserve'; bed: Bed }
+  | { kind: 'alerts' }
   | null;
 const time = (value: string) =>
   new Date(value).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' });
@@ -182,18 +199,30 @@ function Login({
           {demo && (
             <div className="demo-login">
               <strong>Entorno de demostración</strong>
-              <p>
-                Elige un rol para explorar sus permisos.
-              </p>
+              <p>Elige un rol para explorar sus permisos.</p>
               <label>
                 Perfil de prueba
                 <select value={username} onChange={(e) => setUsername(e.target.value)}>
                   <option value="admin">Administración · Acceso completo</option>
-                  <option value="doctor">Dr. Ramírez · Médico (Historia clínica, triage, órdenes)</option>
+                  <option value="doctor">
+                    Dr. Ramírez · Médico (Historia clínica, triage, órdenes)
+                  </option>
                   <option value="enfermeria">Sofía · Enfermería (Signos vitales, camas)</option>
-                  <option value="admision">Emilio · Admisión (Registro de pacientes y camas)</option>
-                  <option value="laboratorio">Lab. Torres · Laboratorio (Órdenes y resultados)</option>
+                  <option value="admision">
+                    Emilio · Admisión (Registro de pacientes y camas)
+                  </option>
+                  <option value="laboratorio">
+                    Lab. Torres · Laboratorio (Órdenes y resultados)
+                  </option>
                   <option value="farmacia">Farm. Ríos · Farmacia (Dispensación)</option>
+                  <option value="imagenologia">
+                    Téc. Vera · Imagenología (Estudios de imagen)
+                  </option>
+                  <option value="facturacion">Marta · Facturación (Cuentas y aseguradoras)</option>
+                  <option value="direccion">Dra. Salas · Dirección (Indicadores)</option>
+                  <option value="sistemas">
+                    Óscar · Sistemas (Usuarios, bitácora y respaldos)
+                  </option>
                   <option value="limpieza">Luis · Limpieza (Preparación de camas)</option>
                 </select>
               </label>
@@ -267,7 +296,7 @@ function Workspace({
     menuWasOpen.current = menu;
   }, [menu]);
   const canRegister = ['admin', 'admission', 'doctor', 'nursing'].includes(user.role),
-    canAssign = user.role !== 'cleaning',
+    canAssign = ['admin', 'admission', 'nursing', 'doctor'].includes(user.role),
     canClean = ['admin', 'nursing', 'cleaning'].includes(user.role),
     canDischarge = ['admin', 'nursing', 'doctor', 'admission'].includes(user.role);
   const actionable = !loading;
@@ -279,6 +308,7 @@ function Workspace({
     available: beds.filter((b) => b.status === 'available').length,
     occupied: beds.filter((b) => b.status === 'occupied').length,
     cleaning: beds.filter((b) => b.status === 'cleaning').length,
+    reserved: beds.filter((b) => b.status === 'reserved').length,
   };
   const occupancy = counts.all ? Math.round((counts.occupied / counts.all) * 100) : 0;
   const areas = [...new Set(beds.map((b) => b.area))];
@@ -290,44 +320,51 @@ function Workspace({
         `${b.code} ${b.patientName || ''}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
     )
     .sort((a, b) => Number(b.critical) - Number(a.critical) || a.code.localeCompare(b.code));
-  const canSeePatients = user.role !== 'cleaning' && user.role !== 'lab' && user.role !== 'pharmacy';
-  const canSeeClinical = ['admin', 'doctor', 'nursing', 'admission'].includes(user.role);
-  const canSeeTriage = ['admin', 'doctor', 'nursing'].includes(user.role);
-  const canSeeLab = ['admin', 'doctor', 'lab', 'nursing'].includes(user.role);
-  const canSeePharmacy = ['admin', 'doctor', 'pharmacy', 'nursing'].includes(user.role);
-
-  const nav = [
-    { id: 'overview' as View, label: 'Vista general', Icon: LayoutDashboard },
-    ...(user.role !== 'lab' && user.role !== 'pharmacy' ? [{ id: 'beds' as View, label: 'Gestión de camas', Icon: BedDouble }] : []),
-    ...(canSeePatients ? [{ id: 'patients' as View, label: 'Admisión y pacientes', Icon: Users }] : []),
-    ...(canSeeClinical ? [{ id: 'clinical' as View, label: 'Casos y expedientes', Icon: FileText }] : []),
-    ...(canSeeTriage ? [{ id: 'triage' as View, label: 'Urgencias / Triage', Icon: Activity }] : []),
-    ...(canSeeLab ? [{ id: 'lab' as View, label: 'Laboratorio y radiología', Icon: FlaskConical }] : []),
-    ...(canSeePharmacy ? [{ id: 'pharmacy' as View, label: 'Farmacia', Icon: Pill }] : []),
-  ];
+  const can = (v: View) => ACCESS[v].includes(user.role);
+  const groups: { label: string; items: { id: View; label: string; Icon: typeof Users }[] }[] = [
+    { label: '', items: [{ id: 'overview' as View, label: 'Inicio', Icon: LayoutDashboard }] },
+    {
+      label: 'ATENCIÓN',
+      items: [
+        { id: 'patients' as View, label: 'Pacientes', Icon: Users },
+        { id: 'agenda' as View, label: 'Agenda', Icon: CalendarDays },
+        { id: 'triage' as View, label: 'Urgencias', Icon: Activity },
+        { id: 'beds' as View, label: 'Camas', Icon: BedDouble },
+      ],
+    },
+    {
+      label: 'SERVICIOS',
+      items: [
+        { id: 'lab' as View, label: 'Estudios', Icon: FlaskConical },
+        { id: 'pharmacy' as View, label: 'Farmacia', Icon: Pill },
+      ],
+    },
+    {
+      label: 'GESTIÓN',
+      items: [
+        { id: 'billing' as View, label: 'Facturación', Icon: ReceiptText },
+        { id: 'reports' as View, label: 'Indicadores', Icon: BarChart3 },
+        { id: 'admin' as View, label: 'Administración', Icon: Settings },
+      ],
+    },
+  ]
+    .map((g) => ({ ...g, items: g.items.filter((i) => can(i.id)) }))
+    .filter((g) => g.items.length);
+  const nav = groups.flatMap((g) => g.items);
+  const alerts = data?.alerts || [];
+  const openRecord = (patientId: string, patientName: string) =>
+    setDialog({ kind: 'record', patientId, patientName });
   const titles: Record<View, [string, string]> = {
-    overview: ['El hospital, de un vistazo', 'Coordina la atención con información compartida.'],
-    beds: ['Cada cama, al día', 'Disponibilidad y preparación, en un mismo lugar.'],
-    patients: [
-      'Una atención bien conectada',
-      'Expedientes e ingresos para acompañar cada atención.',
-    ],
-    clinical: [
-      'Casos y expedientes clínicos',
-      'Historial médico completo, notas de evolución, signos vitales y estudios radiológicos.',
-    ],
-    triage: [
-      'Triage y atención de urgencias',
-      'Clasificación Manchester de pacientes y prioridad clínica de respuesta.',
-    ],
-    lab: [
-      'Laboratorio y radiología',
-      'Órdenes de laboratorio, estudios de imagen, resultados e informes radiológicos.',
-    ],
-    pharmacy: [
-      'Farmacia hospitalaria',
-      'Prescripciones médicas, surtido y control de dispensación de medicamentos.',
-    ],
+    overview: [`Hola, ${user.name.split(' · ')[0]}`, 'Elige una tarea para comenzar.'],
+    beds: ['Camas', 'Disponibilidad en tiempo real.'],
+    patients: ['Pacientes', 'Busca un paciente para abrir su expediente o registrar su ingreso.'],
+    agenda: ['Agenda', 'Programa y da seguimiento a las citas.'],
+    triage: ['Urgencias', 'Pacientes en espera, del más urgente al menos urgente.'],
+    lab: ['Estudios', 'Solicitudes y resultados.'],
+    pharmacy: ['Farmacia', 'Recetas por entregar y existencias.'],
+    billing: ['Facturación', 'Los cargos se agregan solos al atender al paciente.'],
+    reports: ['Indicadores', 'Información para la toma de decisiones.'],
+    admin: ['Administración', 'Usuarios, bitácora y respaldos.'],
   };
   const syncLabel = !online
     ? 'Sin conexión'
@@ -414,22 +451,27 @@ function Workspace({
             <span>Centro de operaciones</span>
           </div>
         </div>
-        <p className="nav-label">ESPACIO DE TRABAJO</p>
-        <nav>
-          {nav.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              className={`nav-item ${view === id ? 'active' : ''}`}
-              aria-current={view === id ? 'page' : undefined}
-              onClick={() => go(id)}
-            >
-              <Icon size={21} />
-              {label}
-              {view === id && <span className="nav-current" />}
-            </button>
-          ))}
-        </nav>
+        {groups.map((group) => (
+          <div key={group.label} className="nav-group">
+            {group.label && <p className="nav-label">{group.label}</p>}
+            <nav aria-label={group.label || 'Inicio'}>
+              {group.items.map(({ id, label, Icon }) => (
+                <button
+                  key={id}
+                  className={`nav-item ${view === id ? 'active' : ''}`}
+                  aria-current={view === id ? 'page' : undefined}
+                  onClick={() => go(id)}
+                >
+                  <Icon size={21} />
+                  {label}
+                  {view === id && <span className="nav-current" />}
+                </button>
+              ))}
+            </nav>
+          </div>
+        ))}
         <div className="sidebar-bottom">
+          <PasswordButton />
           <button className="nav-item" onClick={onTheme}>
             {theme === 'light' ? <Moon size={21} /> : <Sun size={21} />}Modo{' '}
             {theme === 'light' ? 'nocturno' : 'claro'}
@@ -470,19 +512,16 @@ function Workspace({
               {online && connected && !error ? <Wifi size={17} /> : <WifiOff size={17} />}
               <span>{syncLabel}</span>
             </span>
-            <button
-              className="icon-button"
-              aria-label="Ver ingresos prioritarios"
-              onClick={() => {
-                go('overview');
-                document
-                  .getElementById('priority-alert')
-                  ?.scrollIntoView({ behavior: 'instant', block: 'center' });
-              }}
-            >
-              <Bell size={21} />
-              {critical.length > 0 && <span className="notification-dot" />}
-            </button>
+            {can('triage') && (
+              <button
+                className="icon-button"
+                aria-label={`Ver alertas clínicas: ${alerts.length} pendientes`}
+                onClick={() => setDialog({ kind: 'alerts' })}
+              >
+                <Bell size={21} />
+                {alerts.length > 0 && <span className="notification-dot" />}
+              </button>
+            )}
           </div>
         </header>
         <main id="main-content" className="main-content" tabIndex={-1}>
@@ -557,12 +596,23 @@ function Workspace({
                 }
               />
             </>
-          ) : view === 'clinical' ? (
-            <ClinicalDirectory
-              onOpenRecord={(patientId, patientName) =>
-                setDialog({ kind: 'record', patientId, patientName })
-              }
+          ) : view === 'overview' ? (
+            <Home
+              role={user.role}
+              data={data}
+              onGo={go}
+              onNewPatient={() => setDialog({ kind: 'patient' })}
+              onOpenRecord={openRecord}
+              onChanged={() => void refresh()}
             />
+          ) : view === 'agenda' ? (
+            <Agenda canAttend={['admin', 'doctor'].includes(user.role)} onOpenRecord={openRecord} />
+          ) : view === 'billing' ? (
+            <Billing />
+          ) : view === 'reports' ? (
+            <Reports />
+          ) : view === 'admin' ? (
+            <Admin role={user.role} userId={user.id} />
           ) : view === 'triage' ? (
             <TriageQueue
               canWrite={['admin', 'doctor', 'nursing'].includes(user.role)}
@@ -573,10 +623,11 @@ function Workspace({
           ) : view === 'lab' ? (
             <DiagnosticsSection
               canOrder={['admin', 'doctor'].includes(user.role)}
-              canResult={['admin', 'lab'].includes(user.role)}
+              canResult={['admin', 'lab', 'imaging'].includes(user.role)}
+              only={user.role === 'imaging' ? 'radiology' : undefined}
             />
           ) : view === 'pharmacy' ? (
-            <PharmacyModule
+            <PharmacySection
               canPrescribe={['admin', 'doctor'].includes(user.role)}
               canDispense={['admin', 'pharmacy'].includes(user.role)}
             />
@@ -695,21 +746,23 @@ function Workspace({
                 </div>
                 <div className="bed-toolbar">
                   <div className="filter-tabs" role="group" aria-label="Filtrar camas por estado">
-                    {(['all', 'available', 'occupied', 'cleaning'] as const).map((status) => (
-                      <button
-                        key={status}
-                        aria-pressed={filter === status}
-                        className={filter === status ? 'selected' : ''}
-                        onClick={() => setFilter(status)}
-                      >
-                        {status === 'all'
-                          ? 'Todas'
-                          : status === 'available'
-                            ? 'Disponibles'
-                            : BED_LABELS[status]}
-                        <span>{counts[status]}</span>
-                      </button>
-                    ))}
+                    {(['all', 'available', 'occupied', 'cleaning', 'reserved'] as const).map(
+                      (status) => (
+                        <button
+                          key={status}
+                          aria-pressed={filter === status}
+                          className={filter === status ? 'selected' : ''}
+                          onClick={() => setFilter(status)}
+                        >
+                          {status === 'all'
+                            ? 'Todas'
+                            : status === 'available'
+                              ? 'Disponibles'
+                              : BED_LABELS[status]}
+                          <span>{counts[status]}</span>
+                        </button>
+                      ),
+                    )}
                   </div>
                   <label className="area-select">
                     <Building2 size={18} />
@@ -764,6 +817,7 @@ function Workspace({
                         canAssign={canAssign && actionable}
                         canClean={canClean && actionable}
                         canDischarge={canDischarge && actionable}
+                        onReserve={() => setDialog({ kind: 'reserve', bed })}
                         onAction={(action) => setDialog({ kind: 'bed', bed, action })}
                         onDischarge={() => {
                           const admission = admissions.find((a) => a.id === bed.admissionId);
@@ -806,46 +860,6 @@ function Workspace({
                   </span>
                 </div>
               </section>
-              {view === 'overview' && (
-                <div className="overview-bottom">
-                  <section className="panel">
-                    <div className="section-title">
-                      <div>
-                        <h2>Disponibilidad por servicio</h2>
-                        <p>Distribución de las camas habilitadas.</p>
-                      </div>
-                      <Building2 size={23} />
-                    </div>
-                    {loading ? (
-                      <div className="loading-line">
-                        <Spinner />
-                        Cargando servicios…
-                      </div>
-                    ) : (
-                      areas.map((a) => {
-                        const unit = beds.filter((b) => b.area === a),
-                          free = unit.filter((b) => b.status === 'available').length;
-                        return (
-                          <div className="unit-row" key={a}>
-                            <div>
-                              <strong>{a}</strong>
-                              <span>
-                                {free} disponibles de {unit.length}
-                              </span>
-                            </div>
-                            <meter
-                              min={0}
-                              max={unit.length}
-                              value={free}
-                              aria-label={`Camas disponibles en ${a}`}
-                            />
-                          </div>
-                        );
-                      })
-                    )}
-                  </section>
-                </div>
-              )}
             </>
           )}
           <footer className="page-footer">
@@ -918,7 +932,27 @@ function Workspace({
           patientId={dialog.patientId}
           patientName={dialog.patientName}
           canWrite={['admin', 'doctor', 'nursing', 'admission'].includes(user.role)}
-          canReportRadiology={['admin', 'lab', 'doctor'].includes(user.role)}
+          role={user.role}
+          onClose={() => {
+            setDialog(null);
+            void refresh();
+          }}
+        />
+      )}
+      {dialog?.kind === 'reserve' && (
+        <ReserveForm
+          bed={dialog.bed}
+          onClose={() => setDialog(null)}
+          onSaved={() =>
+            saved(dialog.bed.status === 'reserved' ? 'Reserva liberada.' : 'Cama reservada.')
+          }
+        />
+      )}
+      {dialog?.kind === 'alerts' && (
+        <AlertsModal
+          alerts={alerts}
+          onOpenRecord={openRecord}
+          onChanged={() => void refresh()}
           onClose={() => setDialog(null)}
         />
       )}
@@ -932,9 +966,11 @@ function BedCard({
   canClean,
   canDischarge,
   onAction,
+  onReserve,
   onDischarge,
   onOpenRecord,
 }: {
+  onReserve: () => void;
   bed: Bed;
   pending: boolean;
   canAssign: boolean;
@@ -975,7 +1011,16 @@ function BedCard({
         {bed.status === 'occupied' ? (
           <>
             <strong className="patient-name">{bed.patientName || 'Cama ocupada'}</strong>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+                flexWrap: 'wrap',
+                marginTop: 2,
+              }}
+            >
               <span>
                 {bed.recordNumber
                   ? `Expediente ${record(bed.recordNumber)}`
@@ -1002,6 +1047,11 @@ function BedCard({
             <strong>Lista para recibir</strong>
             <span>Limpieza y preparación completas</span>
           </>
+        ) : bed.status === 'reserved' ? (
+          <>
+            <strong>{bed.reservedForName || 'Cama reservada'}</strong>
+            <span>Reservada para su ingreso</span>
+          </>
         ) : (
           <>
             <strong>{bed.cleaningStartedAt ? 'Limpieza en curso' : 'Pendiente de limpieza'}</strong>
@@ -1020,10 +1070,25 @@ function BedCard({
             Pendiente de confirmación
           </span>
         ) : bed.status === 'available' && canAssign ? (
-          <button className="bed-action" onClick={() => onAction('assign')}>
-            Asignar cama
-            <Plus size={18} />
-          </button>
+          <>
+            <button className="bed-action" onClick={() => onAction('assign')}>
+              Asignar cama
+              <Plus size={18} />
+            </button>
+            <button className="text-button" onClick={onReserve}>
+              Reservar
+            </button>
+          </>
+        ) : bed.status === 'reserved' && canAssign ? (
+          <>
+            <button className="bed-action" onClick={() => onAction('assign')}>
+              Ingresar paciente
+              <ArrowRight size={18} />
+            </button>
+            <button className="text-button" onClick={onReserve}>
+              Liberar
+            </button>
+          </>
         ) : bed.status === 'cleaning' && canClean ? (
           <button
             className="bed-action"
@@ -1096,11 +1161,7 @@ function Admissions({
               </span>
               <div style={{ display: 'flex', gap: 8 }}>
                 {onEdit && (
-                  <button
-                    className="button secondary"
-                    style={{ gap: 6 }}
-                    onClick={() => onEdit(a)}
-                  >
+                  <button className="button secondary" style={{ gap: 6 }} onClick={() => onEdit(a)}>
                     <Edit3 size={16} />
                     Editar
                   </button>

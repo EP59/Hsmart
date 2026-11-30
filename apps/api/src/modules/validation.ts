@@ -41,12 +41,25 @@ const birthDate = z.preprocess(
     .nullable()
     .default(null),
 );
+const extra = (max: number) =>
+  z
+    .preprocess(
+      (value) => (typeof value === 'string' ? value.trim() || null : value),
+      z.string().max(max, `Usa hasta ${max} caracteres.`).nullable(),
+    )
+    .optional();
 export const patientSchema = z
   .object({
     givenName: name,
     familyName: z.string().trim().max(100).default(''),
     birthDate,
     provisional: z.boolean().default(false),
+    sex: z.enum(['female', 'male', 'other']).nullish(),
+    bloodType: z.enum(['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-']).nullish(),
+    phone: extra(40),
+    emergencyContact: extra(200),
+    insurer: extra(120),
+    policyNumber: extra(80),
   })
   .strict()
   .superRefine((v, ctx) => {
@@ -247,6 +260,7 @@ export const labResultSchema = z.object({
 export const prescriptionSchema = z.object({
   admissionId: uuidString,
   notes: optionalText(2000),
+  overrideReason: optionalText(500),
   items: z
     .array(
       z.object({
@@ -264,3 +278,132 @@ export const prescriptionSchema = z.object({
     .min(1, 'Agrega al menos un medicamento.')
     .max(50, 'Usa hasta 50 medicamentos por prescripción.'),
 });
+
+// ── Antecedentes, agenda, inventario, facturación y administración ───────────
+const int = (min: number, max: number) =>
+  z.coerce
+    .number('Escribe un número.')
+    .int('Usa un número entero.')
+    .min(min, `El mínimo es ${min}.`)
+    .max(max, `El máximo es ${max}.`);
+const money = z.coerce
+  .number('Escribe un monto.')
+  .max(9_999_999, 'El monto es demasiado alto.')
+  .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Usa hasta 2 decimales.');
+const dateTime = z
+  .string('Selecciona fecha y hora.')
+  .refine((v) => !Number.isNaN(Date.parse(v)), 'Selecciona una fecha y hora válidas.')
+  .transform((v) => new Date(v).toISOString());
+export const reserveSchema = z.object({ patientId: optionalUuid });
+export const dischargeSchema = z.object({
+  summary: optionalText(50_000),
+  followUp: z.object({ startsAt: dateTime, doctorId: uuidString, room: required(60) }).nullish(),
+});
+export const healthSchema = z.object({
+  kind: z.enum(['allergy', 'medication', 'condition', 'surgery', 'family']),
+  description: required(200),
+  detail: optionalText(500),
+  severe: z.boolean().nullish().transform(Boolean),
+});
+export const activeSchema = z.object({ active: z.boolean() });
+export const appointmentSchema = z.object({
+  patientId: uuidString,
+  doctorId: uuidString,
+  kind: z.enum(['consult', 'followup', 'surgery']),
+  specialty: required(100),
+  room: required(60),
+  startsAt: dateTime,
+  durationMin: int(5, 720),
+  reason: optionalText(500),
+});
+export const appointmentStatusSchema = z.object({
+  status: z.enum(['scheduled', 'arrived', 'done', 'cancelled', 'no_show']),
+});
+const isoDate = z.preprocess(
+  (v) => v || null,
+  z
+    .string()
+    .refine((v) => {
+      const d = new Date(`${v}T00:00:00Z`);
+      return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+    }, 'Escribe una fecha válida.')
+    .nullable(),
+);
+export const medicationSchema = z.object({
+  name: required(150),
+  presentation: required(150),
+  minStock: int(0, 1_000_000),
+  unitPrice: money.refine((v) => v >= 0, 'No uses montos negativos.'),
+  expiresOn: isoDate,
+});
+export const stockSchema = z.object({
+  quantity: int(-1_000_000, 1_000_000).refine((v) => v !== 0, 'Escribe una cantidad.'),
+  reason: required(200),
+});
+export const dispenseSchema = z.object({
+  overrideReason: optionalText(500),
+  items: z
+    .array(z.object({ itemId: uuidString, medicationId: uuidString, quantity: int(1, 10_000) }))
+    .default([]),
+});
+export const administrationSchema = z
+  .object({ status: z.enum(['given', 'refused', 'held']), notes: optionalText(500) })
+  .refine((v) => v.status === 'given' || v.notes, {
+    path: ['notes'],
+    message: 'Explica por qué no se administró.',
+  });
+export const prescriptionStatusSchema = z.object({
+  status: z.enum(['active', 'cancelled', 'suspended']),
+});
+export const consentSchema = z.object({
+  title: required(200),
+  signedBy: required(200),
+  relationship: optionalText(100),
+  mediaId: optionalUuid,
+});
+export const chargeSchema = z.object({ code: required(40), quantity: int(1, 1000) });
+export const paymentSchema = z.object({
+  amount: money.refine((v) => v > 0, 'Escribe un monto mayor a cero.'),
+  method: z.enum(['cash', 'card', 'transfer']),
+});
+export const claimSchema = z.object({
+  amount: money.refine((v) => v > 0, 'Escribe un monto mayor a cero.'),
+});
+export const claimStatusSchema = z.object({
+  status: z.enum(['authorized', 'rejected', 'paid']),
+  authorizationCode: optionalText(80),
+});
+export const priceSchema = z.object({ price: money.refine((v) => v >= 0, 'Monto inválido.') });
+export const rangeSchema = z
+  .object({ from: z.iso.date('Fecha inválida.'), to: z.iso.date('Fecha inválida.') })
+  .refine((v) => v.from <= v.to, { path: ['to'], message: 'La fecha final debe ser posterior.' });
+const role = z.enum([
+  'admission',
+  'nursing',
+  'cleaning',
+  'admin',
+  'doctor',
+  'lab',
+  'pharmacy',
+  'director',
+  'billing',
+  'imaging',
+  'it',
+]);
+const password = z.string().min(10, 'La contraseña debe tener al menos 10 caracteres.').max(256);
+export const userCreateSchema = z.object({
+  username: z
+    .string()
+    .trim()
+    .regex(/^[a-z0-9._-]{3,50}$/, 'Usa de 3 a 50 letras minúsculas, números, punto o guion.'),
+  name: required(120),
+  role,
+  password,
+});
+export const userUpdateSchema = z.object({
+  name: required(120),
+  role,
+  active: z.boolean(),
+  password: z.preprocess((v) => v || undefined, password.optional()),
+});
+export const passwordSchema = z.object({ current: z.string().min(1), next: password });

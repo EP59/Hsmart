@@ -9,13 +9,16 @@ import {
   Query,
   Req,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { AuditInterceptor } from './audit';
 import { AccessGuard, AuthRequest, Roles } from './auth';
 import { ClinicalService, LabService, PharmacyService } from './clinical';
 import { RadiologyService } from './radiology';
 
 @Controller('api')
 @UseGuards(AccessGuard)
+@UseInterceptors(AuditInterceptor)
 export class ClinicalController {
   constructor(@Inject(ClinicalService) private clinical: ClinicalService) {}
 
@@ -62,7 +65,7 @@ export class ClinicalController {
   }
 
   @Post('media/:entityType/:entityId')
-  @Roles('admin', 'doctor', 'nursing', 'lab', 'admission')
+  @Roles('admin', 'doctor', 'nursing', 'lab', 'admission', 'imaging')
   uploadAttachment(
     @Req() req: AuthRequest,
     @Param('entityType') entityType: string,
@@ -73,7 +76,7 @@ export class ClinicalController {
   }
 
   @Get('media/:entityType/:entityId')
-  @Roles('admin', 'doctor', 'nursing', 'lab', 'admission', 'pharmacy')
+  @Roles('admin', 'doctor', 'nursing', 'lab', 'admission', 'pharmacy', 'imaging')
   getAttachments(@Param('entityType') entityType: string, @Param('entityId') entityId: string) {
     return this.clinical.getAttachments(entityType, entityId);
   }
@@ -99,6 +102,7 @@ export class ClinicalController {
 
 @Controller('api')
 @UseGuards(AccessGuard)
+@UseInterceptors(AuditInterceptor)
 export class LabController {
   constructor(@Inject(LabService) private lab: LabService) {}
 
@@ -123,11 +127,12 @@ export class LabController {
 
 @Controller('api')
 @UseGuards(AccessGuard)
+@UseInterceptors(AuditInterceptor)
 export class RadiologyController {
   constructor(@Inject(RadiologyService) private radiology: RadiologyService) {}
 
   @Get('radiology/orders')
-  @Roles('admin', 'doctor', 'lab', 'nursing')
+  @Roles('admin', 'doctor', 'lab', 'nursing', 'imaging')
   orders(@Query('status') status?: string) {
     return this.radiology.orders(status);
   }
@@ -139,7 +144,7 @@ export class RadiologyController {
   }
 
   @Put('radiology/orders/:id/report')
-  @Roles('admin', 'lab', 'doctor')
+  @Roles('admin', 'lab', 'doctor', 'imaging')
   report(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
     return this.radiology.report(req.user, id, body);
   }
@@ -147,6 +152,7 @@ export class RadiologyController {
 
 @Controller('api')
 @UseGuards(AccessGuard)
+@UseInterceptors(AuditInterceptor)
 export class PharmacyController {
   constructor(@Inject(PharmacyService) private pharmacy: PharmacyService) {}
 
@@ -164,7 +170,19 @@ export class PharmacyController {
 
   @Post('pharmacy/prescriptions/:id/dispense')
   @Roles('admin', 'pharmacy', 'doctor')
-  dispense(@Req() req: AuthRequest, @Param('id') id: string) {
-    return this.pharmacy.dispense(req.user, id);
+  dispense(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.pharmacy.dispense(req.user, id, body);
+  }
+
+  @Put('pharmacy/prescriptions/:id/status')
+  @Roles('admin', 'doctor')
+  status(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.pharmacy.setStatus(req.user, id, body);
+  }
+
+  @Post('prescription-items/:id/administrations')
+  @Roles('admin', 'nursing', 'doctor')
+  administer(@Req() req: AuthRequest, @Param('id') id: string, @Body() body: unknown) {
+    return this.pharmacy.administer(req.user, id, body);
   }
 }

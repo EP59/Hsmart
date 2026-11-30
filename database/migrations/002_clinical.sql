@@ -1,7 +1,7 @@
 -- Ampliar roles de usuarios
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check
-  CHECK (role IN ('admin','admission','nursing','cleaning','doctor','lab','pharmacy'));
+  CHECK (role IN ('admin','admission','nursing','cleaning','doctor','lab','pharmacy','director','billing','imaging','it'));
 
 -- Historia clínica: notas por ingreso
 CREATE TABLE IF NOT EXISTS clinical_notes (

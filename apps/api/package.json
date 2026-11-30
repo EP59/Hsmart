@@ -10,6 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "db:migrate": "tsx src/cli.ts migrate",
+    "db:backup": "tsx src/cli.ts backup",
+    "db:restore": "tsx src/cli.ts restore",
     "db:seed": "tsx src/cli.ts seed"
   },
   "dependencies": {

@@ -36,7 +36,7 @@ export class Database implements Sql, OnModuleDestroy {
   private local?: PGlite;
   private queue: Promise<unknown> = Promise.resolve();
 
-  async open(memory = false, directory = join(root, '.data', 'postgres')) {
+  async open(memory = false, directory = settings.dataDir) {
     if (memory || settings.databaseMode === 'embedded') {
       await this.openLocal(memory, directory);
       return this;
@@ -143,7 +143,10 @@ export class Database implements Sql, OnModuleDestroy {
           .filter((line) => !line.trimStart().startsWith('--'))
           .join('\n');
         // Statements here are static project-owned DDL; queries with user input always use parameters.
-        for (const statement of cleanSql.split(';').map((s) => s.trim()).filter(Boolean)) {
+        for (const statement of cleanSql
+          .split(';')
+          .map((s) => s.trim())
+          .filter(Boolean)) {
           await tx.query('SAVEPOINT migration_step');
           try {
             await tx.query(statement);

@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { Edit3, Search, Stethoscope } from 'lucide-react';
 import type { Admission, Bed, Patient, Snapshot } from '@hsmart/contracts';
 import { api, newKey, post, put, RequestError } from './api';
+import { ROOMS, useDoctors } from './agenda';
+import { PatientPicker } from './ui';
 import { Empty, ErrorNotice, FieldError, Modal, Spinner, SubmitButton } from './components';
 
 function useMutation() {
@@ -56,6 +58,12 @@ export function PatientForm({
     familyName: patient?.familyName || '',
     birthDate: patient?.birthDate || '',
     provisional: patient?.provisional || false,
+    sex: patient?.sex || '',
+    bloodType: patient?.bloodType || '',
+    phone: patient?.phone || '',
+    emergencyContact: patient?.emergencyContact || '',
+    insurer: patient?.insurer || '',
+    policyNumber: patient?.policyNumber || '',
   });
   const mutation = useMutation();
   const validate = (name: string) => {
@@ -85,7 +93,11 @@ export function PatientForm({
     }
     void mutation.run<Patient>(
       patient ? `/patients/${patient.id}` : '/patients',
-      { ...form, birthDate: form.birthDate || null },
+      Object.assign({}, form, {
+        birthDate: form.birthDate || null,
+        sex: form.sex || null,
+        bloodType: form.bloodType || null,
+      }),
       onSaved,
       patient ? 'PUT' : 'POST',
     );
@@ -148,6 +160,52 @@ export function PatientForm({
             </label>
           ))}
         </div>
+        <details className="more-fields" open={!!patient}>
+          <summary>Más datos: contacto, sangre y seguro (opcional)</summary>
+          <div className="form-grid">
+            <label>
+              Sexo
+              <select
+                value={form.sex}
+                onChange={(e) => setForm({ ...form, sex: e.target.value as typeof form.sex })}
+              >
+                <option value="">Sin registrar</option>
+                <option value="female">Femenino</option>
+                <option value="male">Masculino</option>
+                <option value="other">Otro</option>
+              </select>
+            </label>
+            <label>
+              Tipo de sangre
+              <select
+                value={form.bloodType}
+                onChange={(e) => setForm({ ...form, bloodType: e.target.value })}
+              >
+                <option value="">Sin registrar</option>
+                {['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'].map((t) => (
+                  <option key={t}>{t}</option>
+                ))}
+              </select>
+            </label>
+            {(
+              [
+                ['phone', 'Teléfono', 40],
+                ['emergencyContact', 'Contacto de emergencia', 200],
+                ['insurer', 'Aseguradora', 120],
+                ['policyNumber', 'Número de póliza', 80],
+              ] as const
+            ).map(([name, label, max]) => (
+              <label key={name}>
+                {label}
+                <input
+                  value={form[name]}
+                  maxLength={max}
+                  onChange={(e) => setForm({ ...form, [name]: e.target.value })}
+                />
+              </label>
+            ))}
+          </div>
+        </details>
         <p className="form-hint">
           Los campos con * son obligatorios. Busca primero al paciente para evitar expedientes
           duplicados.
@@ -301,7 +359,7 @@ export function BedAction({
   const admittedPatientIds = new Set(data.admissions.map((a) => a.patientId));
   const extraPatients = patients.filter((p) => !admittedPatientIds.has(p.id));
 
-  const options = [
+  const allOptions = [
     ...unbeddedAdmissions.map((a) => ({
       id: a.id,
       label: `${a.patientName} · Exp. ${String(a.recordNumber).padStart(6, '0')} (Sin cama · ${a.service})`,
@@ -315,6 +373,12 @@ export function BedAction({
       label: `${a.patientName} · Exp. ${String(a.recordNumber).padStart(6, '0')} (Trasladar desde ${a.bedCode})`,
     })),
   ];
+
+  // A reserved bed offers only the patient it was reserved for.
+  const reservedOption = data.admissions.find((a) => a.patientId === bed.reservedFor);
+  const options = bed.reservedFor
+    ? [{ id: reservedOption?.id || bed.reservedFor, label: bed.reservedForName || 'Paciente' }]
+    : allOptions;
 
   const [admissionId, setAdmissionId] = useState(options[0]?.id || '');
   useEffect(() => {
@@ -413,6 +477,9 @@ export function DischargeForm({
   onSaved: () => Promise<void>;
 }) {
   const mutation = useMutation();
+  const doctors = useDoctors() || [];
+  const [summary, setSummary] = useState('');
+  const [follow, setFollow] = useState({ startsAt: '', doctorId: '', room: ROOMS[0] });
   return (
     <Modal
       title="Registrar alta"
@@ -423,7 +490,20 @@ export function DischargeForm({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void mutation.run(`/admissions/${admission.id}/discharge`, {}, onSaved);
+          void mutation.run(
+            `/admissions/${admission.id}/discharge`,
+            {
+              summary: summary.trim() || null,
+              followUp: follow.startsAt
+                ? {
+                    ...follow,
+                    doctorId: follow.doctorId || doctors[0]?.value,
+                    startsAt: new Date(follow.startsAt).toISOString(),
+                  }
+                : null,
+            },
+            onSaved,
+          );
         }}
       >
         <div className="patient-identity">
@@ -438,6 +518,52 @@ export function DischargeForm({
             ? 'La cama pasará a limpieza y estará disponible únicamente después de confirmar su preparación.'
             : 'El ingreso se cerrará y permanecerá registrado en la base de datos.'}
         </p>
+        <label>
+          Resumen de alta e indicaciones (opcional)
+          <textarea
+            rows={4}
+            className="clinical-textarea"
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+          />
+        </label>
+        <details className="more-fields">
+          <summary>Programar cita de seguimiento (opcional)</summary>
+          <div className="form-grid">
+            <label>
+              Fecha y hora
+              <input
+                type="datetime-local"
+                value={follow.startsAt}
+                onChange={(e) => setFollow({ ...follow, startsAt: e.target.value })}
+              />
+            </label>
+            <label>
+              Médico
+              <select
+                value={follow.doctorId || doctors[0]?.value || ''}
+                onChange={(e) => setFollow({ ...follow, doctorId: e.target.value })}
+              >
+                {doctors.map((d) => (
+                  <option key={d.value} value={d.value}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Consultorio
+              <select
+                value={follow.room}
+                onChange={(e) => setFollow({ ...follow, room: e.target.value })}
+              >
+                {ROOMS.slice(0, 3).map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </details>
         {mutation.error && <ErrorNotice message={mutation.error} />}
         <div className="dialog-actions">
           <button
@@ -449,6 +575,55 @@ export function DischargeForm({
             Cancelar
           </button>
           <SubmitButton busy={mutation.busy}>Confirmar alta</SubmitButton>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+export function ReserveForm({
+  bed,
+  onClose,
+  onSaved,
+}: {
+  bed: Bed;
+  onClose: () => void;
+  onSaved: () => Promise<void>;
+}) {
+  const [patient, setPatient] = useState<Patient | null>(null);
+  const mutation = useMutation();
+  const release = bed.status === 'reserved';
+  return (
+    <Modal
+      title={`${release ? 'Liberar' : 'Reservar'} cama ${bed.code}`}
+      description={
+        release
+          ? `Está reservada para ${bed.reservedForName}.`
+          : 'Solo el paciente elegido podrá ocuparla.'
+      }
+      onClose={onClose}
+      busy={mutation.busy}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void mutation.run(
+            `/beds/${bed.id}/reserve`,
+            { patientId: release ? null : patient?.id },
+            onSaved,
+          );
+        }}
+      >
+        {!release && <PatientPicker value={patient} onChange={setPatient} />}
+        {mutation.error && <ErrorNotice message={mutation.error} />}
+        <div className="dialog-actions">
+          <button className="button secondary" type="button" onClick={onClose}>
+            Cancelar
+          </button>
+          {(release || patient) && (
+            <SubmitButton busy={mutation.busy}>
+              {release ? 'Liberar reserva' : 'Reservar cama'}
+            </SubmitButton>
+          )}
         </div>
       </form>
     </Modal>

@@ -43,11 +43,14 @@ const STATUS_LABELS: Record<RadiologyOrder['status'], string> = {
 export function DiagnosticsSection({
   canOrder,
   canResult,
+  only,
 }: {
   canOrder: boolean;
   canResult: boolean;
+  only?: 'radiology';
 }) {
   const [tab, setTab] = useState<'lab' | 'radiology'>('lab');
+  if (only) return <RadiologyModule canOrder={canOrder} canReport={canResult} />;
   return (
     <>
       <div className="clinical-tabs section-tabs" role="tablist" aria-label="Área de diagnóstico">
@@ -431,7 +434,15 @@ function StudyImages({
 }
 
 // ─── Formulario: solicitud de estudio ─────────────────────────────────────────
-function NewRadiologyOrderForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+export function NewRadiologyOrderForm({
+  initialId = '',
+  onClose,
+  onSaved,
+}: {
+  initialId?: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const { admissions, otherPatients, loading } = usePatientTargetOptions();
   const [form, setForm] = useState({
     admissionId: '',
@@ -443,7 +454,7 @@ function NewRadiologyOrderForm({ onClose, onSaved }: { onClose: () => void; onSa
     contrast: false,
   });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialId);
 
   useEffect(() => {
     if (form.admissionId) return;
@@ -480,41 +491,43 @@ function NewRadiologyOrderForm({ onClose, onSaved }: { onClose: () => void; onSa
       busy={busy}
     >
       <form onSubmit={submit}>
-        <label>
-          Paciente / Ingreso *
-          {loading ? (
-            <div className="loading-line">
-              <Spinner /> Cargando pacientes…
-            </div>
-          ) : admissions.length || otherPatients.length ? (
-            <select
-              value={form.admissionId}
-              onChange={(e) => setForm({ ...form, admissionId: e.target.value })}
-              required
-            >
-              {admissions.length > 0 && (
-                <optgroup label="Ingresos activos">
-                  {admissions.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.patientName} · Exp. {record(a.recordNumber)} ({a.service})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {otherPatients.length > 0 && (
-                <optgroup label="Otros pacientes registrados">
-                  {otherPatients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.givenName} {p.familyName} · Exp. {record(p.recordNumber)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          ) : (
-            <p className="muted-text">No hay pacientes registrados.</p>
-          )}
-        </label>
+        {!initialId && (
+          <label>
+            Paciente / Ingreso *
+            {loading ? (
+              <div className="loading-line">
+                <Spinner /> Cargando pacientes…
+              </div>
+            ) : admissions.length || otherPatients.length ? (
+              <select
+                value={form.admissionId}
+                onChange={(e) => setForm({ ...form, admissionId: e.target.value })}
+                required
+              >
+                {admissions.length > 0 && (
+                  <optgroup label="Ingresos activos">
+                    {admissions.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.patientName} · Exp. {record(a.recordNumber)} ({a.service})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {otherPatients.length > 0 && (
+                  <optgroup label="Otros pacientes registrados">
+                    {otherPatients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.givenName} {p.familyName} · Exp. {record(p.recordNumber)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            ) : (
+              <p className="muted-text">No hay pacientes registrados.</p>
+            )}
+          </label>
+        )}
         <div className="form-grid">
           <label>
             Modalidad *

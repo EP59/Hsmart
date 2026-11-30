@@ -1,25 +1,35 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import type { Admission, Bed, Patient, Snapshot, User } from '@hsmart/contracts';
+import type { Admission, Bed, ClinicalAlert, Patient, Snapshot, User } from '@hsmart/contracts';
 import { Database, Sql } from './database';
+import { addCharge, bookAppointment } from './care-rules';
 import {
   admissionSchema,
   assignSchema,
   parse,
   patientSchema,
+  dischargeSchema,
+  reserveSchema,
   updateAdmissionSchema,
   uuid,
   versionSchema,
 } from './validation';
 
+/** Demographic columns shared by every patient projection. */
+export const patientExtra = `sex,blood_type AS "bloodType",phone,emergency_contact AS "emergencyContact",
+  insurer,policy_number AS "policyNumber",no_known_allergies AS "noKnownAllergies"`;
 const patientSelect = `SELECT id,record_number::int AS "recordNumber",given_name AS "givenName",
-  family_name AS "familyName",birth_date::text AS "birthDate",provisional,created_at AS "createdAt" FROM patients`;
+  family_name AS "familyName",birth_date::text AS "birthDate",provisional,created_at AS "createdAt",${patientExtra} FROM patients`;
 const bedSelect = `SELECT b.id,b.code,b.area,b.floor,b.status,b.version,b.updated_at AS "updatedAt",
   a.id AS "admissionId",CASE WHEN p.id IS NOT NULL THEN concat_ws(' ',p.given_name,p.family_name) END AS "patientName",
-  p.record_number::int AS "recordNumber",COALESCE(a.critical,false) AS critical,c.started_at AS "cleaningStartedAt"
+  p.record_number::int AS "recordNumber",COALESCE(a.critical,false) AS critical,c.started_at AS "cleaningStartedAt",
+  b.reserved_for AS "reservedFor",CASE WHEN rp.id IS NOT NULL THEN concat_ws(' ',rp.given_name,rp.family_name) END AS "reservedForName"
   FROM beds b LEFT JOIN assignments x ON x.bed_id=b.id AND x.ended_at IS NULL
   LEFT JOIN admissions a ON a.id=x.admission_id LEFT JOIN patients p ON p.id=a.patient_id
-  LEFT JOIN cleaning_tasks c ON c.bed_id=b.id AND c.completed_at IS NULL`;
+  LEFT JOIN cleaning_tasks c ON c.bed_id=b.id AND c.completed_at IS NULL
+  LEFT JOIN patients rp ON rp.id=b.reserved_for`;
+/** Roles that operate on beds or aggregates and never need patient identities here. */
+const restricted = ['cleaning', 'director', 'it', 'billing', 'imaging'];
 @Injectable()
 export class HospitalService {
   constructor(@Inject(Database) private db: Database) {}
@@ -29,7 +39,7 @@ export class HospitalService {
       await tx.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
       const beds = await tx.query<Bed>(`${bedSelect} ORDER BY b.code`);
       const admissions =
-        user.role === 'cleaning'
+        restricted.includes(user.role) && user.role !== 'imaging'
           ? []
           : await tx.query<Admission>(`
         SELECT a.id,a.patient_id AS "patientId",concat_ws(' ',p.given_name,p.family_name) AS "patientName",
@@ -37,18 +47,27 @@ export class HospitalService {
         a.discharged_at AS "dischargedAt",b.code AS "bedCode" FROM admissions a
         JOIN patients p ON p.id=a.patient_id LEFT JOIN assignments x ON x.admission_id=a.id AND x.ended_at IS NULL
         LEFT JOIN beds b ON b.id=x.bed_id WHERE a.discharged_at IS NULL ORDER BY a.critical DESC,a.admitted_at DESC`);
+      const alerts = ['admin', 'doctor', 'nursing'].includes(user.role)
+        ? await tx.query<ClinicalAlert>(`
+        SELECT c.id,c.patient_id AS "patientId",concat_ws(' ',p.given_name,p.family_name) AS "patientName",
+        c.critical,c.message,c.created_at AS "createdAt" FROM clinical_alerts c
+        JOIN patients p ON p.id=c.patient_id WHERE c.ack_at IS NULL
+        ORDER BY c.critical DESC,c.created_at LIMIT 100`)
+        : [];
       return {
-        beds:
-          user.role === 'cleaning'
-            ? beds.map((b) => ({
-                ...b,
-                patientName: null,
-                recordNumber: null,
-                admissionId: null,
-                critical: false,
-              }))
-            : beds,
+        beds: restricted.includes(user.role)
+          ? beds.map((b) => ({
+              ...b,
+              patientName: null,
+              recordNumber: null,
+              admissionId: null,
+              critical: false,
+              reservedFor: null,
+              reservedForName: null,
+            }))
+          : beds,
         admissions,
+        alerts,
         updatedAt: new Date().toISOString(),
       };
     });
@@ -123,6 +142,36 @@ export class HospitalService {
       entityId,
     ]);
   }
+  /** Absent fields keep their stored value; an explicit null clears it. */
+  private async saveDemographics(tx: Sql, id: string, input: Record<string, any>) {
+    const columns = {
+      sex: 'sex',
+      bloodType: 'blood_type',
+      phone: 'phone',
+      emergencyContact: 'emergency_contact',
+      insurer: 'insurer',
+      policyNumber: 'policy_number',
+    };
+    for (const [field, column] of Object.entries(columns))
+      if (input[field] !== undefined)
+        await tx.query(`UPDATE patients SET ${column}=$2 WHERE id=$1`, [id, input[field]]);
+  }
+  reserve(user: User, key: string, bedId: string, body: unknown) {
+    uuid(bedId);
+    const input = parse(reserveSchema, body);
+    return this.mutate(user, key, 'bed.reserved', { bedId, ...input }, async (tx) => {
+      const [bed] = await tx.query('SELECT * FROM beds WHERE id=$1 FOR UPDATE', [bedId]);
+      if (!bed) throw new NotFoundException('No se encontró la cama.');
+      if (bed.status !== (input.patientId ? 'available' : 'reserved'))
+        throw new ConflictException('La cama cambió. Actualiza antes de continuar.');
+      await tx.query(
+        'UPDATE beds SET status=$2,reserved_for=$3,version=version+1,updated_at=NOW() WHERE id=$1',
+        [bedId, input.patientId ? 'reserved' : 'available', input.patientId],
+      );
+      await this.event(tx, 'bed.updated', bedId);
+      return { id: bedId };
+    });
+  }
   createPatient(user: User, key: string, body: unknown) {
     const input = parse(patientSchema, body);
     return this.mutate(user, key, 'patient.created', input, async (tx) => {
@@ -131,6 +180,7 @@ export class HospitalService {
         'INSERT INTO patients(id,given_name,family_name,birth_date,provisional) VALUES($1,$2,$3,$4,$5)',
         [id, input.givenName, input.familyName, input.birthDate, input.provisional],
       );
+      await this.saveDemographics(tx, id, input);
       await this.event(tx, 'patient.created', id);
       const [patient] = await tx.query(`${patientSelect} WHERE id=$1`, [id]);
       return patient;
@@ -148,6 +198,7 @@ export class HospitalService {
         'UPDATE patients SET given_name=$2,family_name=$3,birth_date=$4,provisional=$5 WHERE id=$1',
         [patientId, input.givenName, input.familyName, input.birthDate, input.provisional],
       );
+      await this.saveDemographics(tx, patientId, input);
       await this.event(tx, 'patient.created', patientId);
       const [patient] = await tx.query(`${patientSelect} WHERE id=$1`, [patientId]);
       return patient;
@@ -236,7 +287,9 @@ export class HospitalService {
       }
       const [bed] = await tx.query('SELECT * FROM beds WHERE id=$1 FOR UPDATE', [bedId]);
       if (!bed) throw new NotFoundException('No se encontró la cama.');
-      if (bed.status !== 'available')
+      const reservedForThis =
+        bed.status === 'reserved' && bed.reserved_for === admission.patient_id;
+      if (bed.status !== 'available' && !reservedForThis)
         throw new ConflictException(
           'La cama cambió desde tu última consulta. Actualiza y selecciona otra disponible.',
         );
@@ -265,16 +318,17 @@ export class HospitalService {
         admission.id,
       ]);
       await tx.query(
-        "UPDATE beds SET status='occupied',version=version+1,updated_at=NOW() WHERE id=$1",
+        "UPDATE beds SET status='occupied',reserved_for=NULL,version=version+1,updated_at=NOW() WHERE id=$1",
         [bedId],
       );
       await this.event(tx, 'bed.updated', bedId);
       return { id: bedId };
     });
   }
-  discharge(user: User, key: string, admissionId: string) {
+  discharge(user: User, key: string, admissionId: string, body: unknown = {}) {
     uuid(admissionId);
-    return this.mutate(user, key, 'admission.discharged', { admissionId }, async (tx) => {
+    const input = parse(dischargeSchema, body ?? {});
+    return this.mutate(user, key, 'admission.discharged', { admissionId, ...input }, async (tx) => {
       const [admission] = await tx.query('SELECT * FROM admissions WHERE id=$1 FOR UPDATE', [
         admissionId,
       ]);
@@ -299,6 +353,30 @@ export class HospitalService {
         await this.event(tx, 'bed.updated', assignment.bed_id);
       }
       await tx.query('UPDATE admissions SET discharged_at=NOW() WHERE id=$1', [admissionId]);
+      if (input.summary)
+        await tx.query(
+          "INSERT INTO clinical_notes(id,admission_id,author_id,type,content) VALUES($1,$2,$3,'discharge_summary',$4)",
+          [randomUUID(), admissionId, user.id, input.summary],
+        );
+      if (input.followUp)
+        await bookAppointment(tx, user.id, {
+          patientId: admission.patient_id,
+          kind: 'followup',
+          specialty: admission.service,
+          durationMin: 30,
+          reason: 'Seguimiento posterior al alta',
+          ...input.followUp,
+        });
+      const stays = await tx.query(
+        `SELECT x.id,b.code,GREATEST(1,CEIL(EXTRACT(EPOCH FROM (x.ended_at-x.started_at))/86400))::int AS days
+         FROM assignments x JOIN beds b ON b.id=x.bed_id WHERE x.admission_id=$1`,
+        [admissionId],
+      );
+      for (const s of stays)
+        await addCharge(tx, user.id, admission.patient_id, 'CAMA', s.id, {
+          quantity: s.days,
+          concept: `Hospitalización · cama ${s.code}`,
+        });
       await this.event(tx, 'admission.discharged', admissionId);
       return { id: admissionId };
     });

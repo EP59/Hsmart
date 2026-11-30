@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { RadiologyOrder, User } from '@hsmart/contracts';
 import { Database } from './database';
 import { ClinicalService, radiologySelect } from './clinical';
+import { addCharge } from './care-rules';
 import { parse, radiologyOrderSchema, radiologyReportSchema, uuid } from './validation';
 
 @Injectable()
@@ -58,11 +59,17 @@ export class RadiologyService {
   async report(user: User, orderId: string, body: unknown) {
     uuid(orderId);
     const input = parse(radiologyReportSchema, body);
-    const [updated] = await this.db.query(
-      `UPDATE radiology_orders SET findings=$1,impression=$2,reported_by=$3,reported_at=NOW(),
-       status='completed' WHERE id=$4 RETURNING id`,
-      [input.findings, input.impression, user.id, orderId],
-    );
+    const updated = await this.db.transaction(async (tx) => {
+      const [row] = await tx.query(
+        `UPDATE radiology_orders SET findings=$1,impression=$2,reported_by=$3,reported_at=NOW(),
+       status='completed' WHERE id=$4 RETURNING id,study,
+       (SELECT patient_id FROM admissions WHERE id=admission_id) AS patient_id`,
+        [input.findings, input.impression, user.id, orderId],
+      );
+      if (row)
+        await addCharge(tx, user.id, row.patient_id, 'IMAGEN', orderId, { concept: row.study });
+      return row;
+    });
     if (!updated) throw new NotFoundException('Estudio radiológico no encontrado.');
     return this.byId(orderId);
   }

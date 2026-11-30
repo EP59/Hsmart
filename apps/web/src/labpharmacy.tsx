@@ -15,13 +15,16 @@ import type {
   LabOrder,
   LabOrderItem,
   LabPriority,
+  Medication,
   Patient,
   Prescription,
   PrescriptionStatus,
   Snapshot,
 } from '@hsmart/contracts';
 import { LAB_PRIORITY_LABELS, PRESCRIPTION_STATUS_LABELS } from '@hsmart/contracts';
-import { api, describeError, newKey, post, put } from './api';
+import { api, describeError, newKey, post, put, RequestError } from './api';
+import { Inventory } from './management';
+import { Loading, Tabs, useLoad } from './ui';
 import { Empty, ErrorNotice, Modal, Spinner, SubmitButton } from './components';
 
 const record = (n: number) => String(n).padStart(6, '0');
@@ -309,9 +312,17 @@ function LabOrderCard({
   );
 }
 
-function NewLabOrderForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+export function NewLabOrderForm({
+  initialId = '',
+  onClose,
+  onSaved,
+}: {
+  initialId?: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const { admissions, otherPatients, loading } = usePatientTargetOptions();
-  const [admissionId, setAdmissionId] = useState('');
+  const [admissionId, setAdmissionId] = useState(initialId);
   const [priority, setPriority] = useState('routine');
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState([{ testName: '', testCode: '', sampleType: '' }]);
@@ -363,42 +374,44 @@ function NewLabOrderForm({ onClose, onSaved }: { onClose: () => void; onSaved: (
       busy={busy}
     >
       <form onSubmit={submit}>
-        <label>
-          Paciente / Ingreso *
-          {loading ? (
-            <div className="loading-line">
-              <Spinner /> Cargando pacientes…
-            </div>
-          ) : admissions.length > 0 || otherPatients.length > 0 ? (
-            <select value={admissionId} onChange={(e) => setAdmissionId(e.target.value)} required>
-              {admissions.length > 0 && (
-                <optgroup label="Ingresos activos">
-                  {admissions.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.patientName} · Exp. {record(a.recordNumber)} ({a.service})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {otherPatients.length > 0 && (
-                <optgroup label="Otros pacientes registrados">
-                  {otherPatients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.givenName} {p.familyName} · Exp. {record(p.recordNumber)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          ) : (
-            <input
-              placeholder="UUID del ingreso o paciente"
-              value={admissionId}
-              onChange={(e) => setAdmissionId(e.target.value)}
-              required
-            />
-          )}
-        </label>
+        {!initialId && (
+          <label>
+            Paciente / Ingreso *
+            {loading ? (
+              <div className="loading-line">
+                <Spinner /> Cargando pacientes…
+              </div>
+            ) : admissions.length > 0 || otherPatients.length > 0 ? (
+              <select value={admissionId} onChange={(e) => setAdmissionId(e.target.value)} required>
+                {admissions.length > 0 && (
+                  <optgroup label="Ingresos activos">
+                    {admissions.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.patientName} · Exp. {record(a.recordNumber)} ({a.service})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {otherPatients.length > 0 && (
+                  <optgroup label="Otros pacientes registrados">
+                    {otherPatients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.givenName} {p.familyName} · Exp. {record(p.recordNumber)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            ) : (
+              <input
+                placeholder="UUID del ingreso o paciente"
+                value={admissionId}
+                onChange={(e) => setAdmissionId(e.target.value)}
+                required
+              />
+            )}
+          </label>
+        )}
         <label>
           Prioridad
           <select value={priority} onChange={(e) => setPriority(e.target.value)}>
@@ -572,6 +585,35 @@ function ResultForm({
     </Modal>
   );
 }
+
+/** Pharmacy opens on the work to do; inventory is one tap away. */
+export function PharmacySection(props: { canPrescribe: boolean; canDispense: boolean }) {
+  const [tab, setTab] = useState<'rx' | 'stock'>('rx');
+  return (
+    <>
+      <Tabs
+        label="Farmacia"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { id: 'rx', label: 'Recetas' },
+          { id: 'stock', label: 'Inventario' },
+        ]}
+      />
+      {tab === 'rx' ? <PharmacyModule {...props} /> : <Inventory canEdit={props.canDispense} />}
+    </>
+  );
+}
+/** Asks for the clinical justification after the server reports an allergy conflict. */
+function OverrideField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="override-field">
+      Justificación clínica para continuar pese a la alergia
+      <input value={value} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+const isAllergy = (e: unknown) => (e as RequestError).details?.code === 'ALLERGY';
 
 // ─── Módulo de Farmacia ────────────────────────────────────────────────────────
 export function PharmacyModule({
@@ -749,9 +791,17 @@ function PrescriptionCard({
   );
 }
 
-function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+export function NewPrescriptionForm({
+  initialId = '',
+  onClose,
+  onSaved,
+}: {
+  initialId?: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const { admissions, otherPatients, loading } = usePatientTargetOptions();
-  const [admissionId, setAdmissionId] = useState('');
+  const [admissionId, setAdmissionId] = useState(initialId);
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState([
     {
@@ -764,6 +814,9 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
       instructions: '',
     },
   ]);
+  const [allergy, setAllergy] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
+  const meds = useLoad<Medication[]>('/pharmacy/medications');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -799,6 +852,7 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
         {
           admissionId,
           notes: notes || null,
+          overrideReason: overrideReason || null,
           items: items
             .filter((i) => i.drugName.trim())
             .map((i) => ({ ...i, durationDays: i.durationDays ? Number(i.durationDays) : null })),
@@ -807,6 +861,7 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
       );
       onSaved();
     } catch (err) {
+      if (isAllergy(err)) setAllergy(true);
       setError(describeError(err));
     } finally {
       setBusy(false);
@@ -816,42 +871,61 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
   return (
     <Modal title="Nueva prescripción médica" description="" onClose={onClose} busy={busy}>
       <form onSubmit={submit}>
-        <label>
-          Paciente / Ingreso *
-          {loading ? (
-            <div className="loading-line">
-              <Spinner /> Cargando pacientes…
-            </div>
-          ) : admissions.length > 0 || otherPatients.length > 0 ? (
-            <select value={admissionId} onChange={(e) => setAdmissionId(e.target.value)} required>
-              {admissions.length > 0 && (
-                <optgroup label="Ingresos activos">
-                  {admissions.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.patientName} · Exp. {record(a.recordNumber)} ({a.service})
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {otherPatients.length > 0 && (
-                <optgroup label="Otros pacientes registrados">
-                  {otherPatients.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.givenName} {p.familyName} · Exp. {record(p.recordNumber)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          ) : (
-            <input
-              placeholder="UUID del ingreso o paciente"
-              value={admissionId}
-              onChange={(e) => setAdmissionId(e.target.value)}
-              required
-            />
+        <datalist id="rx-drugs">
+          {[...new Set(meds.data?.map((m) => m.name))].map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+        <datalist id="rx-routes">
+          {['Oral', 'Intravenosa', 'Intramuscular', 'Subcutánea', 'Tópica', 'Inhalada'].map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+        <datalist id="rx-freq">
+          {['Dosis única', 'Cada 6 horas', 'Cada 8 horas', 'Cada 12 horas', 'Cada 24 horas'].map(
+            (n) => (
+              <option key={n} value={n} />
+            ),
           )}
-        </label>
+        </datalist>
+        {!initialId && (
+          <label>
+            Paciente / Ingreso *
+            {loading ? (
+              <div className="loading-line">
+                <Spinner /> Cargando pacientes…
+              </div>
+            ) : admissions.length > 0 || otherPatients.length > 0 ? (
+              <select value={admissionId} onChange={(e) => setAdmissionId(e.target.value)} required>
+                {admissions.length > 0 && (
+                  <optgroup label="Ingresos activos">
+                    {admissions.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.patientName} · Exp. {record(a.recordNumber)} ({a.service})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {otherPatients.length > 0 && (
+                  <optgroup label="Otros pacientes registrados">
+                    {otherPatients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.givenName} {p.familyName} · Exp. {record(p.recordNumber)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            ) : (
+              <input
+                placeholder="UUID del ingreso o paciente"
+                value={admissionId}
+                onChange={(e) => setAdmissionId(e.target.value)}
+                required
+              />
+            )}
+          </label>
+        )}
         <div className="lab-items-form">
           <strong>Medicamentos</strong>
           {items.map((item, idx) => (
@@ -861,6 +935,7 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
                   Medicamento *
                   <input
                     placeholder="Amoxicilina"
+                    list="rx-drugs"
                     value={item.drugName}
                     onChange={(e) => {
                       const n = [...items];
@@ -897,6 +972,7 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
                   Vía *
                   <input
                     placeholder="Oral, IV, IM…"
+                    list="rx-routes"
                     value={item.route}
                     onChange={(e) => {
                       const n = [...items];
@@ -909,6 +985,7 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
                   Frecuencia *
                   <input
                     placeholder="Cada 8 horas"
+                    list="rx-freq"
                     value={item.frequency}
                     onChange={(e) => {
                       const n = [...items];
@@ -967,6 +1044,7 @@ function NewPrescriptionForm({ onClose, onSaved }: { onClose: () => void; onSave
           Notas adicionales
           <input value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
+        {allergy && <OverrideField value={overrideReason} onChange={setOverrideReason} />}
         {error && <ErrorNotice message={error} />}
         <div className="dialog-actions">
           <button className="button secondary" type="button" onClick={onClose} disabled={busy}>
@@ -990,14 +1068,37 @@ function DispenseConfirm({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [allergy, setAllergy] = useState(false);
+  const [overrideReason, setOverrideReason] = useState('');
+  const meds = useLoad<Medication[]>('/pharmacy/medications');
+  const [lines, setLines] = useState<Record<string, { med?: string; qty: string }>>({});
+  const line = (item: { id: string; drugName: string }) => {
+    const match = meds.data?.filter(
+      (m) => m.name.trim().toLowerCase() === item.drugName.trim().toLowerCase(),
+    );
+    // Preselect only when the name leaves no doubt about the product.
+    return {
+      med: lines[item.id]?.med ?? (match?.length === 1 ? match[0].id : ''),
+      qty: lines[item.id]?.qty ?? '1',
+    };
+  };
 
   async function confirm(e: FormEvent) {
     e.preventDefault();
+    if (!meds.data) return;
     setBusy(true);
     try {
-      await post(`/pharmacy/prescriptions/${rx.id}/dispense`, {}, newKey());
+      const items = rx.items
+        .map((i) => ({ itemId: i.id, medicationId: line(i).med, quantity: Number(line(i).qty) }))
+        .filter((i) => i.medicationId !== 'none');
+      await post(
+        `/pharmacy/prescriptions/${rx.id}/dispense`,
+        { items, overrideReason: overrideReason || null },
+        newKey(),
+      );
       onSaved();
     } catch (err) {
+      if (isAllergy(err)) setAllergy(true);
       setError(describeError(err));
     } finally {
       setBusy(false);
@@ -1028,9 +1129,45 @@ function DispenseConfirm({
                 <span>{i.route}</span>
                 <span>{i.frequency}</span>
               </div>
+              <div className="form-grid">
+                <label>
+                  Producto del inventario
+                  <select
+                    required
+                    value={line(i).med}
+                    onChange={(e) =>
+                      setLines({ ...lines, [i.id]: { ...line(i), med: e.target.value } })
+                    }
+                  >
+                    <option value="">Selecciona…</option>
+                    {meds.data?.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name} · {m.presentation} ({m.stock})
+                      </option>
+                    ))}
+                    <option value="none">Surtido fuera del inventario</option>
+                  </select>
+                </label>
+                {line(i).med !== 'none' && (
+                  <label>
+                    Piezas a entregar
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={line(i).qty}
+                      onChange={(e) =>
+                        setLines({ ...lines, [i.id]: { ...line(i), qty: e.target.value } })
+                      }
+                    />
+                  </label>
+                )}
+              </div>
             </div>
           ))}
         </div>
+        {!meds.data && <Loading error={meds.error} retry={meds.refresh} />}
+        {allergy && <OverrideField value={overrideReason} onChange={setOverrideReason} />}
         {error && <ErrorNotice message={error} />}
         <div className="dialog-actions">
           <button className="button secondary" type="button" onClick={onClose} disabled={busy}>

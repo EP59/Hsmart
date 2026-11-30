@@ -24,6 +24,10 @@ export const settings = {
   databaseUrl: process.env.DATABASE_URL,
   autoMigrate:
     process.env.AUTO_MIGRATE === 'true' || (!production && process.env.AUTO_MIGRATE !== 'false'),
+  dataDir: process.env.DATA_DIR || join(root, '.data', 'postgres'),
+  backupDir: process.env.BACKUP_DIR || join(root, 'backups'),
+  // Calendar days in reports follow the hospital's clock, not the database server's.
+  timeZone: process.env.TIME_ZONE || 'America/Mexico_City',
   demo: process.env.DEMO_MODE === 'true',
   secret:
     process.env.JWT_SECRET ||

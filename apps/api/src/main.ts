@@ -18,6 +18,11 @@ import {
 } from './modules/clinical-controllers';
 import { RadiologyService } from './modules/radiology';
 import { RealtimeGateway } from './modules/realtime';
+import { AuditInterceptor } from './modules/audit';
+import { CareService, CareController } from './modules/care';
+import { BillingService, BillingController } from './modules/billing';
+import { AdminService, AdminController } from './modules/admin';
+import { startBackups } from './modules/backup';
 import { seed } from './seed';
 
 @Catch()
@@ -48,6 +53,9 @@ class HumanErrorFilter implements ExceptionFilter {
     LabController,
     PharmacyController,
     RadiologyController,
+    CareController,
+    BillingController,
+    AdminController,
   ],
   providers: [
     {
@@ -66,6 +74,10 @@ class HumanErrorFilter implements ExceptionFilter {
     LabService,
     PharmacyService,
     RadiologyService,
+    AuditInterceptor,
+    CareService,
+    BillingService,
+    AdminService,
     RealtimeGateway,
   ],
 })
@@ -109,6 +121,7 @@ async function bootstrap() {
   app.useGlobalFilters(new HumanErrorFilter());
   app.enableShutdownHooks();
   await app.listen(settings.port, '0.0.0.0');
+  startBackups(app.get(Database));
   console.log(
     `Hsmart API lista en http://localhost:${settings.port}/api/health (${settings.databaseMode})`,
   );

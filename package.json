@@ -14,6 +14,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "npm run db:migrate -w @hsmart/api",
+    "db:backup": "npm run db:backup -w @hsmart/api --",
+    "db:restore": "npm run db:restore -w @hsmart/api --",
     "db:seed": "npm run db:seed -w @hsmart/api"
   },
   "engines": {

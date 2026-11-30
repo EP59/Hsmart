@@ -17,7 +17,8 @@ import {
   Thermometer,
   Upload,
   X,
-  Search,
+  Download,
+  Pill,
 } from 'lucide-react';
 import type {
   Admission,
@@ -27,6 +28,7 @@ import type {
   NoteType,
   Patient,
   PatientRecord,
+  Role,
   TriageLevel,
   TriageRecord,
   VitalSigns,
@@ -35,8 +37,10 @@ import { NOTE_LABELS, TRIAGE_COLORS, TRIAGE_LABELS } from '@hsmart/contracts';
 import { api, describeError, newKey, post, put } from './api';
 import { Empty, ErrorNotice, Modal, Spinner, SubmitButton } from './components';
 import { ImageUpload, ImageViewer } from './media';
-import { LabHistory } from './labpharmacy';
-import { RadiologyHistory } from './radiology';
+import { AllergyBanner, ConsentsTab, HealthCard, TreatmentTab } from './care';
+import { PatientForm } from './forms';
+import { LabHistory, NewLabOrderForm } from './labpharmacy';
+import { NewRadiologyOrderForm, RadiologyHistory } from './radiology';
 
 const record = (n: number) => String(n).padStart(6, '0');
 const fmt = (d: string) =>
@@ -78,6 +82,7 @@ function recordFor(data: PatientRecord, admissionId: string): PatientRecord {
     notes: mine(data.notes),
     vitals: mine(data.vitals),
     diagnoses: mine(data.diagnoses),
+    prescriptions: mine(data.prescriptions),
     lab: mine(data.lab),
     radiology: mine(data.radiology),
   };
@@ -109,31 +114,76 @@ function useRecord(patientId: string) {
   return { data, loading, error, refresh: () => setRev((v) => v + 1) };
 }
 
+type Tab =
+  | 'summary'
+  | 'history'
+  | 'consents'
+  | 'notes'
+  | 'vitals'
+  | 'treatment'
+  | 'images'
+  | 'lab'
+  | 'radiology'
+  | 'triage';
+const GROUPS: { label: string; Icon: typeof Heart; tabs: { id: Tab; label: string }[] }[] = [
+  { label: 'Resumen', Icon: Stethoscope, tabs: [{ id: 'summary', label: 'Resumen' }] },
+  {
+    label: 'Evolución',
+    Icon: FileText,
+    tabs: [
+      { id: 'notes', label: 'Notas' },
+      { id: 'vitals', label: 'Signos vitales' },
+      { id: 'triage', label: 'Triage' },
+    ],
+  },
+  { label: 'Tratamiento', Icon: Pill, tabs: [{ id: 'treatment', label: 'Tratamiento' }] },
+  {
+    label: 'Estudios',
+    Icon: FlaskConical,
+    tabs: [
+      { id: 'lab', label: 'Laboratorio' },
+      { id: 'radiology', label: 'Imagenología' },
+      { id: 'images', label: 'Archivos' },
+    ],
+  },
+  {
+    label: 'Historial',
+    Icon: HistoryIcon,
+    tabs: [
+      { id: 'history', label: 'Ingresos' },
+      { id: 'consents', label: 'Consentimientos' },
+    ],
+  },
+];
+
 // ─── Componente principal ─────────────────────────────────────────────────────
 export function ClinicalRecord({
   patientId,
   patientName,
   canWrite,
-  canReportRadiology = false,
+  role,
   onClose,
 }: {
   patientId: string;
   patientName: string;
   canWrite: boolean;
-  canReportRadiology?: boolean;
+  role: Role;
   onClose: () => void;
 }) {
   const { data, loading, error, refresh } = useRecord(patientId);
-  const [tab, setTab] = useState<
-    'summary' | 'history' | 'notes' | 'vitals' | 'images' | 'lab' | 'radiology' | 'triage'
-  >('summary');
+  const [tab, setTab] = useState<Tab>('summary');
+  const canReportRadiology = ['admin', 'lab', 'doctor', 'imaging'].includes(role);
+  const canOrder = ['admin', 'doctor'].includes(role);
   // Admission being viewed; until the user picks one, the current admission (or all).
   const [episode, setEpisode] = useState<string | null>(null);
   const [imgRev, setImgRev] = useState(0);
+  const [exportError, setExportError] = useState('');
   const [dialog, setDialog] = useState<
     | { kind: 'note'; note?: ClinicalNote }
     | { kind: 'vitals'; vitals?: VitalSigns }
     | { kind: 'image' }
+    | { kind: 'lab' }
+    | { kind: 'radiology' }
     | { kind: 'diagnosis'; diagnosis?: Diagnosis }
     | { kind: 'triage'; triage?: TriageRecord }
     | { kind: 'patient'; patient: Patient }
@@ -149,7 +199,7 @@ export function ClinicalRecord({
   const selectedAdmission = data?.admissions.find((a) => a.id === selected) || null;
   const view = data ? recordFor(data, selected) : null;
   // Tabs whose content belongs to one admission and follows the admission selector.
-  const byAdmission = ['summary', 'notes', 'vitals', 'lab', 'radiology'].includes(tab);
+  const byAdmission = ['summary', 'notes', 'vitals', 'treatment', 'lab', 'radiology'].includes(tab);
   const closed = byAdmission && !!selectedAdmission?.dischargedAt;
   // A closed admission is read-only: new entries always go to the current admission.
   const writable = canWrite && !closed;
@@ -157,16 +207,22 @@ export function ClinicalRecord({
     ? `${data.patient.givenName} ${data.patient.familyName}`.trim()
     : patientName;
 
-  const tabs = [
-    { id: 'summary' as const, label: 'Resumen', Icon: Stethoscope },
-    { id: 'history' as const, label: 'Historial', Icon: HistoryIcon },
-    { id: 'notes' as const, label: 'Notas clínicas', Icon: FileText },
-    { id: 'vitals' as const, label: 'Signos vitales', Icon: Heart },
-    { id: 'images' as const, label: 'Imágenes', Icon: ImageIcon },
-    { id: 'lab' as const, label: 'Laboratorio', Icon: FlaskConical },
-    { id: 'radiology' as const, label: 'Radiología', Icon: ScanLine },
-    { id: 'triage' as const, label: 'Triage', Icon: AlertTriangle },
-  ];
+  const group = GROUPS.find((g) => g.tabs.some((t) => t.id === tab))!;
+  async function exportFhir() {
+    try {
+      const bundle = await api(`/patients/${patientId}/fhir`);
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/fhir+json' }),
+      );
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `expediente-${record(data!.patient.recordNumber)}.fhir.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setExportError(describeError(e));
+    }
+  }
 
   return (
     <div className="clinical-overlay" role="dialog" aria-label="Expediente clínico" aria-modal>
@@ -185,10 +241,19 @@ export function ClinicalRecord({
               </span>
             )}
           </div>
-          <button className="icon-button" aria-label="Cerrar expediente" onClick={onClose}>
-            <X />
-          </button>
+          <div className="row-actions">
+            {data && canOrder && (
+              <button className="button secondary fhir-button" onClick={() => void exportFhir()}>
+                <Download size={16} /> Exportar FHIR
+              </button>
+            )}
+            <button className="icon-button" aria-label="Cerrar expediente" onClick={onClose}>
+              <X />
+            </button>
+          </div>
         </div>
+
+        {data && <AllergyBanner data={data} />}
 
         {/* Triage banner */}
         {data?.triage && (
@@ -212,23 +277,37 @@ export function ClinicalRecord({
 
         {/* Tabs */}
         <div className="clinical-tabs" role="tablist">
-          {tabs.map(({ id, label, Icon }) => (
+          {GROUPS.map((g) => (
             <button
-              key={id}
+              key={g.label}
               role="tab"
-              aria-selected={tab === id}
-              className={`clinical-tab ${tab === id ? 'active' : ''}`}
-              onClick={() => setTab(id)}
+              aria-selected={g === group}
+              className={`clinical-tab ${g === group ? 'active' : ''}`}
+              onClick={() => setTab(g.tabs[0].id)}
             >
-              <Icon size={17} />
-              {label}
+              <g.Icon size={17} />
+              {g.label}
             </button>
           ))}
         </div>
 
         {/* Content */}
         <div className="clinical-body">
-          {loading ? (
+          {group.tabs.length > 1 && (
+            <div className="filter-tabs sub-tabs" role="group" aria-label={group.label}>
+              {group.tabs.map((t) => (
+                <button
+                  key={t.id}
+                  aria-pressed={t.id === tab}
+                  className={t.id === tab ? 'selected' : ''}
+                  onClick={() => setTab(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {loading && !data ? (
             <div className="loading-line">
               <Spinner /> Cargando expediente…
             </div>
@@ -252,8 +331,30 @@ export function ClinicalRecord({
                   </span>
                 </div>
               )}
+              {exportError && <ErrorNotice message={exportError} />}
+              {tab === 'treatment' && (
+                <TreatmentTab
+                  data={view}
+                  targetId={targetAdmissionId}
+                  canPrescribe={canOrder && !closed}
+                  canAdminister={['admin', 'nursing', 'doctor'].includes(role) && !closed}
+                  onChanged={refresh}
+                />
+              )}
+              {tab === 'consents' && (
+                <ConsentsTab
+                  data={data}
+                  canWrite={canWrite}
+                  onChanged={() => {
+                    setImgRev((v) => v + 1);
+                    refresh();
+                  }}
+                />
+              )}
               {tab === 'summary' && (
                 <SummaryTab
+                  role={role}
+                  onChanged={refresh}
                   data={view}
                   canWrite={writable}
                   onOpenHistory={() => setTab('history')}
@@ -295,6 +396,15 @@ export function ClinicalRecord({
                   onAdd={() => setDialog({ kind: 'image' })}
                 />
               )}
+              {canOrder && !closed && (tab === 'lab' || tab === 'radiology') && (
+                <button
+                  className="button primary"
+                  style={{ marginBottom: 20 }}
+                  onClick={() => setDialog({ kind: tab as 'lab' | 'radiology' })}
+                >
+                  <Plus size={18} /> Solicitar estudio
+                </button>
+              )}
               {tab === 'lab' && <LabHistory orders={view.lab || []} />}
               {tab === 'radiology' && (
                 <RadiologyHistory
@@ -317,37 +427,31 @@ export function ClinicalRecord({
             </>
           )}
         </div>
-
-        {/* Action buttons */}
-        {writable && (
-          <div className="clinical-footer">
-            {tab === 'notes' && (
-              <button className="button primary" onClick={() => setDialog({ kind: 'note' })}>
-                <Plus size={18} /> Nueva nota
-              </button>
-            )}
-            {tab === 'vitals' && (
-              <button className="button primary" onClick={() => setDialog({ kind: 'vitals' })}>
-                <Plus size={18} /> Registrar signos
-              </button>
-            )}
-            {tab === 'images' && (
-              <button className="button primary" onClick={() => setDialog({ kind: 'image' })}>
-                <Upload size={18} /> Subir imagen
-              </button>
-            )}
-            {tab === 'triage' && (
-              <button className="button primary" onClick={() => setDialog({ kind: 'triage' })}>
-                <Plus size={18} /> Nuevo triage
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Dialogs */}
+      {dialog?.kind === 'lab' && (
+        <NewLabOrderForm
+          initialId={targetAdmissionId}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            refresh();
+          }}
+        />
+      )}
+      {dialog?.kind === 'radiology' && (
+        <NewRadiologyOrderForm
+          initialId={targetAdmissionId}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null);
+            refresh();
+          }}
+        />
+      )}
       {dialog?.kind === 'patient' && (
-        <PatientEditModal
+        <PatientForm
           patient={dialog.patient}
           onClose={() => setDialog(null)}
           onSaved={() => {
@@ -417,107 +521,6 @@ export function ClinicalRecord({
   );
 }
 
-// ─── Modal: Editar datos del paciente ─────────────────────────────────────────
-function PatientEditModal({
-  patient,
-  onClose,
-  onSaved,
-}: {
-  patient: Patient;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [form, setForm] = useState({
-    givenName: patient.givenName,
-    familyName: patient.familyName || '',
-    birthDate: patient.birthDate || '',
-    provisional: patient.provisional,
-  });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!form.givenName.trim()) {
-      setError('El nombre es obligatorio.');
-      return;
-    }
-    if (!form.provisional && !form.familyName.trim()) {
-      setError('Escribe los apellidos o activa identidad provisional.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await put(`/patients/${patient.id}`, {
-        givenName: form.givenName.trim(),
-        familyName: form.familyName.trim(),
-        birthDate: form.birthDate || null,
-        provisional: form.provisional,
-      });
-      onSaved();
-    } catch (err) {
-      setError(describeError(err));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Modal
-      title="Modificar datos del paciente"
-      description="Actualiza la información personal del expediente."
-      onClose={onClose}
-      busy={busy}
-    >
-      <form onSubmit={submit}>
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={form.provisional}
-            onChange={(e) => setForm({ ...form, provisional: e.target.checked })}
-          />
-          <span>
-            <strong>Identidad provisional</strong>
-          </span>
-        </label>
-        <div className="form-grid">
-          <label>
-            Nombre(s) *
-            <input
-              value={form.givenName}
-              onChange={(e) => setForm({ ...form, givenName: e.target.value })}
-              required
-            />
-          </label>
-          <label>
-            Apellidos {form.provisional ? '(opcional)' : '*'}
-            <input
-              value={form.familyName}
-              onChange={(e) => setForm({ ...form, familyName: e.target.value })}
-              required={!form.provisional}
-            />
-          </label>
-          <label className="span-full">
-            Fecha de nacimiento
-            <input
-              type="date"
-              value={form.birthDate}
-              onChange={(e) => setForm({ ...form, birthDate: e.target.value })}
-            />
-          </label>
-        </div>
-        {error && <ErrorNotice message={error} />}
-        <div className="dialog-actions">
-          <button className="button secondary" type="button" onClick={onClose} disabled={busy}>
-            Cancelar
-          </button>
-          <SubmitButton busy={busy}>Guardar cambios</SubmitButton>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 // ─── Pestaña resumen ──────────────────────────────────────────────────────────
 function SummaryTab({
   data,
@@ -526,7 +529,11 @@ function SummaryTab({
   onAddDiagnosis,
   onEditDiagnosis,
   onOpenHistory,
+  role,
+  onChanged,
 }: {
+  role: Role;
+  onChanged: () => void;
   data: PatientRecord;
   canWrite: boolean;
   onOpenHistory: () => void;
@@ -560,10 +567,35 @@ function SummaryTab({
               ? data.patient.birthDate.split('-').reverse().join('/')
               : 'No registrada'}
           </dd>
+          <dt>Sexo</dt>
+          <dd>
+            {data.patient.sex
+              ? { female: 'Femenino', male: 'Masculino', other: 'Otro' }[data.patient.sex]
+              : 'Sin registrar'}
+          </dd>
+          <dt>Tipo de sangre</dt>
+          <dd>{data.patient.bloodType || 'Sin registrar'}</dd>
+          <dt>Teléfono</dt>
+          <dd>{data.patient.phone || 'Sin registrar'}</dd>
+          <dt>Contacto de emergencia</dt>
+          <dd>{data.patient.emergencyContact || 'Sin registrar'}</dd>
+          <dt>Seguro</dt>
+          <dd>
+            {data.patient.insurer
+              ? `${data.patient.insurer} · póliza ${data.patient.policyNumber || 'sin registrar'}`
+              : 'Particular'}
+          </dd>
           <dt>Identidad</dt>
           <dd>{data.patient.provisional ? 'Provisional' : 'Verificada'}</dd>
         </dl>
       </div>
+
+      <HealthCard
+        data={data}
+        canWrite={canWrite}
+        canEdit={canWrite && ['admin', 'doctor', 'nursing'].includes(role)}
+        onChanged={onChanged}
+      />
 
       {/* Últimos signos vitales */}
       {lastVitals && (
@@ -1599,6 +1631,16 @@ export function TriageQueue({
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<any | null>(null);
   const [rev, setRev] = useState(0);
+  async function close(t: any) {
+    if (!confirm(`¿${t.givenName} ${t.familyName} ya fue atendido? Saldrá de la lista de espera.`))
+      return;
+    try {
+      await post(`/triage/${t.id}/close`, {}, newKey());
+      setRev((v) => v + 1);
+    } catch (e) {
+      setError(describeError(e));
+    }
+  }
 
   useEffect(() => {
     let current = true;
@@ -1652,6 +1694,15 @@ export function TriageQueue({
                 Editar
               </button>
             )}
+            {canWrite && (
+              <button
+                className="button primary"
+                style={{ padding: '6px 12px', minHeight: 36 }}
+                onClick={() => void close(t)}
+              >
+                Ya atendido
+              </button>
+            )}
             {onOpenRecord && (
               <button
                 className="button secondary"
@@ -1678,106 +1729,5 @@ export function TriageQueue({
         />
       )}
     </div>
-  );
-}
-
-// ─── Directorio de Casos y Expedientes Clínicos ────────────────────────────────
-export function ClinicalDirectory({
-  onOpenRecord,
-}: {
-  onOpenRecord: (patientId: string, patientName: string) => void;
-}) {
-  const [patients, setPatients] = useState<any[]>([]);
-  const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    const timer = setTimeout(() => {
-      api<any[]>(`/patients?search=${encodeURIComponent(search)}`, { signal: controller.signal })
-        .then((data) => {
-          setPatients(data);
-          setError('');
-        })
-        .catch((e) => {
-          if (!controller.signal.aborted) setError(e.message);
-        })
-        .finally(() => {
-          if (!controller.signal.aborted) setLoading(false);
-        });
-    }, 250);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [search]);
-
-  return (
-    <section className="panel">
-      <div className="section-title">
-        <div>
-          <h2>Directorio de casos clínicos y expedientes</h2>
-          <p>
-            Consulta el historial médico completo, notas de evolución, signos vitales y estudios
-            radiológicos de los pacientes.
-          </p>
-        </div>
-      </div>
-      <label className="search-box">
-        <Search size={20} aria-hidden="true" />
-        <input
-          aria-label="Buscar paciente por nombre o expediente"
-          placeholder="Buscar por nombre de paciente o número de expediente…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-      </label>
-      {loading ? (
-        <div className="loading-line" role="status">
-          <Spinner />
-          Cargando expedientes clínicos…
-        </div>
-      ) : error ? (
-        <ErrorNotice message={error} />
-      ) : !patients.length ? (
-        <Empty title={search ? 'No encontramos coincidencias' : 'Sin pacientes registrados'}>
-          {search
-            ? 'Prueba con otro término de búsqueda.'
-            : 'No hay pacientes registrados en el hospital.'}
-        </Empty>
-      ) : (
-        <div className="patient-list">
-          {patients.map((p) => (
-            <div className="patient-row" key={p.id}>
-              <span className="avatar" aria-hidden="true">
-                {p.givenName[0]}
-                {p.familyName[0] || ''}
-              </span>
-              <div>
-                <strong>
-                  {p.givenName} {p.familyName}
-                </strong>
-                <span>
-                  Exp. {record(p.recordNumber)} ·{' '}
-                  {p.birthDate
-                    ? `Nacimiento: ${p.birthDate.split('-').reverse().join('/')}`
-                    : 'Nacimiento sin registrar'}
-                </span>
-              </div>
-              <button
-                className="button primary"
-                style={{ marginLeft: 'auto', gap: 6 }}
-                onClick={() => onOpenRecord(p.id, `${p.givenName} ${p.familyName}`)}
-              >
-                <Stethoscope size={18} />
-                Ver expediente clínico
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
   );
 }

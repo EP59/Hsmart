@@ -6,3 +6,4 @@ dist/
 .data/
 .codex-tmp/
 *.log
+backups/

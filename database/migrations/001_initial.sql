@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('admin','admission','nursing','cleaning','doctor','lab','pharmacy')),
+  role TEXT NOT NULL CHECK (role IN ('admin','admission','nursing','cleaning','doctor','lab','pharmacy','director','billing','imaging','it')),
   password_hash TEXT NOT NULL, active BOOLEAN NOT NULL DEFAULT TRUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

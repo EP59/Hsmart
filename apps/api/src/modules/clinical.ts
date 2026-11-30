@@ -1,8 +1,11 @@
 import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type {
+  Administration,
   ClinicalNote,
+  Consent,
   Diagnosis,
+  HealthItem,
   LabOrder,
   LabOrderItem,
   MediaAttachment,
@@ -14,8 +17,13 @@ import type {
   VitalSigns,
 } from '@hsmart/contracts';
 import { Database, Sql } from './database';
+import { patientExtra } from './hospital';
+import { addCharge, allergyConflicts, labAlert, setAlert, vitalsAlert } from './care-rules';
 import {
+  administrationSchema,
   diagnosisSchema,
+  dispenseSchema,
+  prescriptionStatusSchema,
   labOrderSchema,
   labResultSchema,
   mediaEntitySchema,
@@ -100,6 +108,40 @@ async function withLabItems(db: Sql, orders: LabOrder[]) {
   return orders;
 }
 
+const prescriptionSelect = `SELECT pr.id,pr.admission_id AS "admissionId",a.patient_id AS "patientId",
+  concat_ws(' ',p.given_name,p.family_name) AS "patientName",
+  p.record_number::int AS "recordNumber",
+  pr.prescribed_by AS "prescribedBy",u.name AS "prescribedByName",
+  pr.prescribed_at AS "prescribedAt",pr.status,pr.notes,pr.override_reason AS "overrideReason",
+  pr.dispensed_at AS "dispensedAt",pr.dispensed_by AS "dispensedBy"
+  FROM prescriptions pr
+  JOIN admissions a ON a.id=pr.admission_id
+  JOIN patients p ON p.id=a.patient_id
+  JOIN users u ON u.id=pr.prescribed_by`;
+async function withPrescriptionItems(db: Sql, rxs: Prescription[]) {
+  if (!rxs.length) return rxs;
+  const items = await db.query<PrescriptionItem>(
+    `SELECT id,prescription_id AS "prescriptionId",drug_name AS "drugName",
+     concentration,dose,route,frequency,duration_days AS "durationDays",
+     instructions,quantity_dispensed AS "quantityDispensed",dispensed_at AS "dispensedAt"
+     FROM prescription_items WHERE prescription_id=ANY($1::uuid[])`,
+    [rxs.map((rx) => rx.id)],
+  );
+  const byPrescription = groupBy(items, 'prescriptionId');
+  for (const rx of rxs) rx.items = byPrescription.get(rx.id) || [];
+  return rxs;
+}
+/** Blocks drugs that clash with a recorded allergy unless the clinician justifies it. */
+async function checkAllergies(tx: Sql, patientId: string, drugs: string[], reason: string | null) {
+  const conflicts = await allergyConflicts(tx, patientId, drugs);
+  if (conflicts.length && !reason?.trim())
+    throw new ConflictException({
+      message: `Alerta de alergia: ${conflicts.join(' ')} Para continuar escribe una justificación clínica.`,
+      code: 'ALLERGY',
+    });
+  return conflicts.length ? reason : null;
+}
+
 /** Maps constraint violations to the same human-readable errors used elsewhere. */
 async function friendly<T>(work: Promise<T>): Promise<T> {
   try {
@@ -164,7 +206,7 @@ export class ClinicalService {
     uuid(patientId);
     const [patient] = await this.db.query(
       `SELECT id,record_number::int AS "recordNumber",given_name AS "givenName",
-       family_name AS "familyName",birth_date::text AS "birthDate",provisional,created_at AS "createdAt"
+       family_name AS "familyName",birth_date::text AS "birthDate",provisional,created_at AS "createdAt",${patientExtra}
        FROM patients WHERE id=$1`,
       [patientId],
     );
@@ -195,8 +237,26 @@ export class ClinicalService {
       [patientId],
     );
 
+    const health = await this.db.query<HealthItem>(
+      `SELECT h.id,h.patient_id AS "patientId",h.kind,h.description,h.detail,h.severe,h.active,
+       u.name AS "recordedByName",h.recorded_at AS "recordedAt" FROM health_items h
+       JOIN users u ON u.id=h.recorded_by WHERE h.patient_id=$1
+       ORDER BY h.active DESC,h.severe DESC,h.recorded_at DESC`,
+      [patientId],
+    );
+    const consents = await this.db.query<Consent>(
+      `SELECT c.id,c.title,c.signed_by AS "signedBy",c.relationship,c.media_id AS "mediaId",
+       u.name AS "recordedByName",c.signed_at AS "signedAt" FROM consents c
+       JOIN users u ON u.id=c.recorded_by WHERE c.patient_id=$1 ORDER BY c.signed_at DESC`,
+      [patientId],
+    );
+
     if (!admissionIds.length) {
       return {
+        health,
+        consents,
+        prescriptions: [],
+        administrations: [],
         patient,
         admissions,
         activeAdmission: null,
@@ -235,7 +295,27 @@ export class ClinicalService {
       ),
     );
 
+    const prescriptions = await withPrescriptionItems(
+      this.db,
+      await this.db.query<Prescription>(
+        `${prescriptionSelect} WHERE a.patient_id=$1 ORDER BY pr.prescribed_at DESC`,
+        [patientId],
+      ),
+    );
+    const administrations = await this.db.query<Administration>(
+      `SELECT m.id,m.prescription_item_id AS "prescriptionItemId",m.status,m.notes,
+       u.name AS "givenByName",m.given_at AS "givenAt" FROM administrations m
+       JOIN users u ON u.id=m.given_by JOIN prescription_items i ON i.id=m.prescription_item_id
+       JOIN prescriptions pr ON pr.id=i.prescription_id JOIN admissions a ON a.id=pr.admission_id
+       WHERE a.patient_id=$1 ORDER BY m.given_at DESC`,
+      [patientId],
+    );
+
     return {
+      health,
+      consents,
+      prescriptions,
+      administrations,
       patient,
       admissions,
       activeAdmission,
@@ -302,6 +382,7 @@ export class ClinicalService {
           v.notes,
         ],
       );
+      await vitalsAlert(tx, admissionId, id, v);
     });
     const [vitals] = await this.db.query<VitalSigns>(`${vitalsSelect} WHERE vs.id=$1`, [id]);
     return vitals;
@@ -310,23 +391,27 @@ export class ClinicalService {
   async updateVitals(user: User, vitalsId: string, body: unknown) {
     uuid(vitalsId);
     const v = parse(vitalsSchema, body);
-    const [updated] = await this.db.query(
-      `UPDATE vital_signs SET temperature=$1,heart_rate=$2,systolic_bp=$3,diastolic_bp=$4,
+    const updated = await this.db.transaction(async (tx) => {
+      const [row] = await tx.query(
+        `UPDATE vital_signs SET temperature=$1,heart_rate=$2,systolic_bp=$3,diastolic_bp=$4,
        respiratory_rate=$5,oxygen_saturation=$6,weight=$7,height=$8,notes=$9
-       WHERE id=$10 RETURNING id`,
-      [
-        v.temperature,
-        v.heartRate,
-        v.systolicBp,
-        v.diastolicBp,
-        v.respiratoryRate,
-        v.oxygenSaturation,
-        v.weight,
-        v.height,
-        v.notes,
-        vitalsId,
-      ],
-    );
+       WHERE id=$10 RETURNING id,admission_id`,
+        [
+          v.temperature,
+          v.heartRate,
+          v.systolicBp,
+          v.diastolicBp,
+          v.respiratoryRate,
+          v.oxygenSaturation,
+          v.weight,
+          v.height,
+          v.notes,
+          vitalsId,
+        ],
+      );
+      if (row) await vitalsAlert(tx, row.admission_id, vitalsId, v);
+      return row;
+    });
     if (!updated) throw new NotFoundException('Registro de signos vitales no encontrado.');
     const [vitals] = await this.db.query<VitalSigns>(`${vitalsSelect} WHERE vs.id=$1`, [vitalsId]);
     return vitals;
@@ -523,10 +608,11 @@ export class LabService {
           [id, admissionId, user.id, input.priority, input.notes],
         );
         for (const item of input.items) {
+          const itemId = randomUUID();
           await tx.query(
             `INSERT INTO lab_order_items(id,order_id,test_name,test_code,sample_type)
              VALUES($1,$2,$3,$4,$5)`,
-            [randomUUID(), id, item.testName, item.testCode, item.sampleType],
+            [itemId, id, item.testName, item.testCode, item.sampleType],
           );
         }
       }),
@@ -538,17 +624,25 @@ export class LabService {
     uuid(itemId);
     const input = parse(labResultSchema, body);
     await this.db.transaction(async (tx) => {
-      const [item] = await tx.query('SELECT id,order_id FROM lab_order_items WHERE id=$1', [
-        itemId,
-      ]);
+      const [item] = await tx.query(
+        `SELECT i.id,i.order_id,i.test_name,a.patient_id
+         FROM lab_order_items i JOIN lab_orders o ON o.id=i.order_id
+         JOIN admissions a ON a.id=o.admission_id WHERE i.id=$1`,
+        [itemId],
+      );
       if (!item) throw new NotFoundException('Elemento no encontrado.');
+      const alert = labAlert(item.test_name, input);
       // Lock the order so concurrent results compute its status from a consistent view.
       await tx.query('SELECT id FROM lab_orders WHERE id=$1 FOR UPDATE', [item.order_id]);
       await tx.query(
         `UPDATE lab_order_items SET result_value=$1,result_unit=$2,reference_range=$3,
          is_abnormal=$4,resulted_at=NOW() WHERE id=$5`,
-        [input.resultValue, input.resultUnit, input.referenceRange, input.isAbnormal, itemId],
+        [input.resultValue, input.resultUnit, input.referenceRange, alert.abnormal, itemId],
       );
+      await setAlert(tx, item.patient_id, itemId, alert.message, alert.critical);
+      await addCharge(tx, user.id, item.patient_id, 'LAB', itemId, {
+        concept: `Laboratorio · ${item.test_name}`,
+      });
       const [{ pending }] = await tx.query(
         `SELECT COUNT(*)::int AS pending FROM lab_order_items WHERE order_id=$1 AND resulted_at IS NULL`,
         [item.order_id],
@@ -574,30 +668,11 @@ export class PharmacyService {
   async prescriptions(status?: string) {
     const filtered = !!status && status !== 'all';
     const rxs = await this.db.query<Prescription>(
-      `SELECT pr.id,pr.admission_id AS "admissionId",
-       concat_ws(' ',p.given_name,p.family_name) AS "patientName",
-       p.record_number::int AS "recordNumber",
-       pr.prescribed_by AS "prescribedBy",u.name AS "prescribedByName",
-       pr.prescribed_at AS "prescribedAt",pr.status,pr.notes,
-       pr.dispensed_at AS "dispensedAt",pr.dispensed_by AS "dispensedBy"
-       FROM prescriptions pr
-       JOIN admissions a ON a.id=pr.admission_id
-       JOIN patients p ON p.id=a.patient_id
-       JOIN users u ON u.id=pr.prescribed_by
+      `${prescriptionSelect}
        ${filtered ? 'WHERE pr.status=$1' : ''} ORDER BY pr.prescribed_at DESC LIMIT 100`,
       filtered ? [status] : [],
     );
-    if (!rxs.length) return rxs;
-    const items = await this.db.query<PrescriptionItem>(
-      `SELECT id,prescription_id AS "prescriptionId",drug_name AS "drugName",
-       concentration,dose,route,frequency,duration_days AS "durationDays",
-       instructions,quantity_dispensed AS "quantityDispensed",dispensed_at AS "dispensedAt"
-       FROM prescription_items WHERE prescription_id=ANY($1::uuid[])`,
-      [rxs.map((rx) => rx.id)],
-    );
-    const byPrescription = groupBy(items, 'prescriptionId');
-    for (const rx of rxs) rx.items = byPrescription.get(rx.id) || [];
-    return rxs;
+    return withPrescriptionItems(this.db, rxs);
   }
 
   async createPrescription(user: User, body: unknown) {
@@ -606,9 +681,19 @@ export class PharmacyService {
     await friendly(
       this.db.transaction(async (tx) => {
         const admissionId = await this.clinical.ensureAdmission(tx, input.admissionId, user.id);
+        const [{ patient_id: patientId }] = await tx.query(
+          'SELECT patient_id FROM admissions WHERE id=$1',
+          [admissionId],
+        );
+        const override = await checkAllergies(
+          tx,
+          patientId,
+          input.items.map((i) => i.drugName),
+          input.overrideReason,
+        );
         await tx.query(
-          `INSERT INTO prescriptions(id,admission_id,prescribed_by,notes) VALUES($1,$2,$3,$4)`,
-          [id, admissionId, user.id, input.notes],
+          `INSERT INTO prescriptions(id,admission_id,prescribed_by,notes,override_reason) VALUES($1,$2,$3,$4,$5)`,
+          [id, admissionId, user.id, input.notes, override],
         );
         for (const item of input.items) {
           await tx.query(
@@ -632,21 +717,112 @@ export class PharmacyService {
     return { id };
   }
 
-  async dispense(user: User, prescriptionId: string) {
+  /** Discounts stock, records charges and closes the prescription as one operation. */
+  async dispense(user: User, prescriptionId: string, body: unknown = {}) {
     uuid(prescriptionId);
-    // Conditional update: two simultaneous requests cannot both dispense.
-    const [dispensed] = await this.db.query(
-      `UPDATE prescriptions SET status='dispensed',dispensed_at=NOW(),dispensed_by=$1
-       WHERE id=$2 AND status='active' RETURNING id`,
-      [user.id, prescriptionId],
-    );
-    if (!dispensed) {
-      const [rx] = await this.db.query('SELECT id FROM prescriptions WHERE id=$1', [
-        prescriptionId,
-      ]);
+    const input = parse(dispenseSchema, body ?? {});
+    await this.db.transaction(async (tx) => {
+      const [rx] = await tx.query(
+        `SELECT pr.status,pr.override_reason,a.patient_id FROM prescriptions pr
+         JOIN admissions a ON a.id=pr.admission_id WHERE pr.id=$1 FOR UPDATE OF pr`,
+        [prescriptionId],
+      );
       if (!rx) throw new NotFoundException('Prescripción no encontrada.');
-      throw new ConflictException('Esta prescripción no está activa.');
-    }
+      if (rx.status !== 'active') throw new ConflictException('Esta prescripción no está activa.');
+      const rxItems = await tx.query(
+        'SELECT id,drug_name FROM prescription_items WHERE prescription_id=$1',
+        [prescriptionId],
+      );
+      // Rechecked here: the allergy may have been recorded after prescribing.
+      const override = await checkAllergies(
+        tx,
+        rx.patient_id,
+        rxItems.map((i) => i.drug_name),
+        input.overrideReason || rx.override_reason,
+      );
+      if (new Set(input.items.map((i) => i.itemId)).size !== input.items.length)
+        throw new ConflictException('Hay un medicamento repetido en la dispensación.');
+      // Lock stock in a stable order so concurrent dispensations cannot deadlock.
+      for (const line of [...input.items].sort((a, b) =>
+        a.medicationId.localeCompare(b.medicationId),
+      )) {
+        if (!rxItems.some((i) => i.id === line.itemId))
+          throw new ConflictException('El medicamento no pertenece a esta prescripción.');
+        const [med] = await tx.query(
+          'SELECT *,(expires_on < CURRENT_DATE) AS expired FROM medications WHERE id=$1 FOR UPDATE',
+          [line.medicationId],
+        );
+        if (!med) throw new NotFoundException('Medicamento no encontrado en el inventario.');
+        // The delivered product can differ from the prescribed name, so check it too.
+        await checkAllergies(tx, rx.patient_id, [med.name], override || input.overrideReason);
+        if (med.expired) throw new ConflictException(`${med.name} está caducado.`);
+        if (med.stock < line.quantity)
+          throw new ConflictException(
+            `Existencia insuficiente de ${med.name}: quedan ${med.stock}.`,
+          );
+        await tx.query('UPDATE medications SET stock=stock-$2 WHERE id=$1', [
+          med.id,
+          line.quantity,
+        ]);
+        await tx.query(
+          'INSERT INTO stock_moves(id,medication_id,quantity,reason,actor_id) VALUES($1,$2,$3,$4,$5)',
+          [randomUUID(), med.id, -line.quantity, 'Dispensación de receta', user.id],
+        );
+        await tx.query(
+          'UPDATE prescription_items SET quantity_dispensed=$2,dispensed_at=NOW() WHERE id=$1',
+          [line.itemId, line.quantity],
+        );
+        await addCharge(tx, user.id, rx.patient_id, 'FARMACIA', line.itemId, {
+          concept: `${med.name} · ${med.presentation}`,
+          quantity: line.quantity,
+          price: Number(med.unit_price),
+        });
+      }
+      await tx.query(
+        `UPDATE prescriptions SET status='dispensed',dispensed_at=NOW(),dispensed_by=$1,
+         override_reason=COALESCE($3,override_reason) WHERE id=$2`,
+        [user.id, prescriptionId, override || input.overrideReason],
+      );
+    });
     return { id: prescriptionId };
+  }
+
+  async setStatus(user: User, id: string, body: unknown) {
+    uuid(id);
+    const { status } = parse(prescriptionStatusSchema, body);
+    const [row] = await this.db.query(
+      `UPDATE prescriptions SET status=$2 WHERE id=$1 AND status IN ('active','suspended') RETURNING id`,
+      [id, status],
+    );
+    if (!row) throw new ConflictException('Esta prescripción ya no puede modificarse.');
+    return row;
+  }
+
+  async administer(user: User, itemId: string, body: unknown) {
+    uuid(itemId);
+    const input = parse(administrationSchema, body);
+    const id = randomUUID();
+    await this.db.transaction(async (tx) => {
+      const [rx] = await tx.query(
+        `SELECT pr.status,pr.override_reason,a.patient_id,a.discharged_at,i.drug_name
+         FROM prescription_items i JOIN prescriptions pr ON pr.id=i.prescription_id
+         JOIN admissions a ON a.id=pr.admission_id WHERE i.id=$1 FOR UPDATE OF pr`,
+        [itemId],
+      );
+      if (!rx) throw new NotFoundException('Medicamento no encontrado.');
+      if (rx.discharged_at) throw new ConflictException('El ingreso ya tiene alta.');
+      if (input.status === 'given') {
+        if (rx.status !== 'dispensed')
+          throw new ConflictException(
+            'Farmacia debe dispensar el medicamento antes de administrarlo.',
+          );
+        await checkAllergies(tx, rx.patient_id, [rx.drug_name], rx.override_reason);
+      }
+      await tx.query(
+        'INSERT INTO administrations(id,prescription_item_id,status,notes,given_by) VALUES($1,$2,$3,$4,$5)',
+        [id, itemId, input.status, input.notes, user.id],
+      );
+    });
+    return { id };
   }
 }

@@ -170,46 +170,61 @@ Después sigue desde el paso 3 de la opción B. Para detenerlo: `docker stop hsm
 
 Todas usan la contraseña `DemoHsmart2026!`. El formulario de acceso permite escoger el perfil:
 
-| Usuario       | Rol          | Permisos y funciones                                                                          |
-| ------------- | ------------ | --------------------------------------------------------------------------------------------- |
-| `admin`       | Coordinación | Acceso completo a todos los módulos: camas, admisión, expedientes, lab, radiología y farmacia |
-| `doctor`      | Médico       | Expedientes clínicos, notas de evolución, diagnósticos, triage, órdenes, informes y recetas   |
-| `enfermeria`  | Enfermería   | Consulta y asignación de camas, registro de signos vitales, altas y triage                    |
-| `admision`    | Admisión     | Directorio de pacientes, registro de ingresos y asignación de camas                           |
-| `laboratorio` | Laboratorio  | Órdenes de laboratorio y radiología, captura y validación de resultados e informes            |
-| `farmacia`    | Farmacia     | Dispensación de medicamentos y gestión de recetas activas                                     |
-| `limpieza`    | Limpieza     | Estado operativo y preparación de camas; sin datos sensibles de pacientes                     |
+| Usuario        | Rol           | Permisos y funciones                                                                          |
+| -------------- | ------------- | --------------------------------------------------------------------------------------------- |
+| `admin`        | Coordinación  | Acceso completo a todos los módulos: camas, admisión, expedientes, lab, radiología y farmacia |
+| `doctor`       | Médico        | Expedientes clínicos, notas de evolución, diagnósticos, triage, órdenes, informes y recetas   |
+| `enfermeria`   | Enfermería    | Consulta y asignación de camas, registro de signos vitales, altas y triage                    |
+| `admision`     | Admisión      | Directorio de pacientes, registro de ingresos y asignación de camas                           |
+| `laboratorio`  | Laboratorio   | Órdenes de laboratorio y radiología, captura y validación de resultados e informes            |
+| `farmacia`     | Farmacia      | Dispensación de medicamentos y gestión de recetas activas                                     |
+| `imagenologia` | Imagenología  | Estudios de imagen e informes                                                                 |
+| `facturacion`  | Facturación   | Cuentas, pagos, precios y aseguradoras; sin acceso al expediente                              |
+| `direccion`    | Dirección     | Indicadores y ocupación de camas; solo información agregada                                   |
+| `sistemas`     | Sistemas (TI) | Usuarios, bitácora y respaldos; sin acceso al expediente                                      |
+| `limpieza`     | Limpieza      | Estado operativo y preparación de camas; sin datos sensibles de pacientes                     |
 
-## Módulos del sistema
+## Cómo se usa
 
-1. **Gestión de Camas y Admisión**:
-   - Ocupación en tiempo real por servicio (Medicina Interna, Cirugía, Urgencias), tiempos de limpieza y preparación de camas.
-   - Directorio de pacientes con búsqueda por nombre o expediente y filtro **Todos / Con ingreso activo / Sin ingreso activo**.
-   - Cada paciente muestra si tiene un ingreso activo, en qué servicio y en qué cama. El botón "Registrar ingreso" solo aparece en pacientes sin ingreso activo.
-2. **Casos y Expedientes Clínicos**:
-   - Pestañas: Resumen, Historial, Notas clínicas, Signos vitales, Imágenes, Laboratorio, Radiología y Triage.
-   - Registro de notas clínicas: Anamnesis, Exploración física, Notas de evolución y Resumen de alta.
-   - Monitoreo histórico de signos vitales (Temp, FC, PA sistólica/diastólica, FR, SpO₂, peso, talla).
-   - Diagnósticos clasificados (CIE-10, diagnóstico principal, de trabajo o confirmado).
-   - Resultados de laboratorio del paciente (solo lectura), con aviso de resultados fuera de rango.
-   - **Historial por ingreso**: dar de alta no borra nada. Si el paciente vuelve a ingresar, la pestaña **Historial** muestra una tarjeta por cada ingreso con fechas, días de estancia, cama, diagnósticos, resumen de alta y cuántas notas, signos y estudios tuvo.
-   - **Selector de ingreso**: en Resumen, Notas, Signos, Laboratorio y Radiología se puede ver el ingreso actual, uno anterior o todos juntos. Los ingresos con alta se muestran en solo lectura; los registros nuevos siempre se guardan en el ingreso actual.
-3. **Soporte de Imágenes y Estudios Médicos**:
-   - Visualización de radiografías, tomografías y estudios en galería con visor a pantalla completa.
-   - Subida de archivos (imágenes, PDF, documentos) mediante selector o arrastrar y soltar, con descripción clínica.
-4. **Triage / Urgencias (Manchester)**:
-   - Clasificación de pacientes en 5 niveles de prioridad con código de colores oficial.
-   - Evaluación de signos vitales, estado de conciencia y motivo de consulta.
-   - Acceso directo al expediente clínico desde la cola de triage.
-5. **Laboratorio Clínico**:
-   - Órdenes diagnósticas con prioridad (Rutina, Urgente, STAT).
-   - Captura de resultados analíticos, valores de referencia y resaltado automático de anomalías.
-6. **Radiología e Imagenología**:
-   - Solicitud de estudios (radiografía, TC, RM, ultrasonido, mastografía, fluoroscopía) con prioridad, región e indicación clínica.
-   - Informe con hallazgos e impresión diagnóstica e imágenes adjuntas al estudio.
-7. **Farmacia Hospitalaria**:
-   - Prescripciones médicas con fármaco, concentración, dosis, vía de administración, frecuencia y duración.
-   - Flujo de confirmación y dispensación de medicamentos.
+Al entrar, la pantalla **Inicio** muestra lo que requiere atención y un botón por cada tarea. Cada persona ve únicamente las secciones de su rol.
+
+| Sección            | Para qué sirve                                                                                                    |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| **Pacientes**      | Buscar, registrar, ingresar, dar de alta (con resumen y cita de seguimiento) y abrir el expediente                |
+| **Agenda**         | Consultas, seguimientos y cirugías. Impide empalmar médico, paciente o sala                                       |
+| **Urgencias**      | Cola de triage Manchester; "Ya atendido" retira al paciente de la espera                                          |
+| **Camas**          | Asignar, reservar, limpiar y liberar en tiempo real                                                               |
+| **Estudios**       | Laboratorio e imagenología                                                                                        |
+| **Farmacia**       | Recetas por entregar e inventario con mínimos y caducidades                                                       |
+| **Facturación**    | Estado de cuenta, pagos y aseguradora. Consultas, cirugías, estudios, medicamentos y días de cama se cargan solos |
+| **Indicadores**    | Ocupación, estancia, tiempos de laboratorio y alertas, diagnósticos, triage e ingresos. Se descargan para Excel   |
+| **Administración** | Usuarios, bitácora de accesos y cambios, y respaldos                                                              |
+
+El **expediente** tiene cinco pestañas: Resumen, Evolución (notas, signos, triage), Tratamiento, Estudios (laboratorio, imagen, archivos) e Historial (ingresos y consentimientos).
+
+### Seguridad del paciente
+
+- **Alergias** siempre visibles al abrir el expediente. Se distingue "sin alergias conocidas" de "sin registrar".
+- Al recetar, dispensar o administrar se comparan los medicamentos con las alergias y sus familias (penicilinas/cefalosporinas, AINE, sulfas). Si coinciden, se exige una justificación. Es una ayuda básica y no sustituye una base farmacológica.
+- **Alertas** por resultados fuera de rango y signos vitales críticos, hasta que alguien las marca como atendidas. Los umbrales son generales y deben validarse con el personal clínico.
+- **Bitácora** de quién consultó o modificó cada expediente; se guarda la versión anterior de notas, signos, diagnósticos y resultados.
+
+### Respaldos
+
+Mientras la API está encendida se crea un respaldo diario en `backups/` y se conservan 14. Para usar otra ubicación (otro disco, una carpeta sincronizada o un centro de datos alterno) define `BACKUP_DIR` en `.env`. Los archivos contienen datos clínicos sin cifrar: protege su acceso.
+
+```powershell
+npm run db:backup
+npm run db:restore -- backups/ARCHIVO.json.gz CONFIRMAR   # reemplaza TODOS los datos
+```
+
+Detén la API antes de restaurar.
+
+### Interoperabilidad
+
+"Exportar FHIR" descarga el expediente en formato HL7 FHIR R4 (JSON), para intercambio con otros sistemas.
+
+**Fuera del alcance:** conexión en línea con analizadores, monitores y equipos DICOM/PACS, portales de aseguradoras y facturación fiscal (CFDI). Requieren equipos, proveedores o certificados externos.
 
 ---
 
@@ -257,6 +272,12 @@ apps/api/src/
   seed.ts           Datos ficticios de demostración
 apps/web/src/
   App.tsx           Navegación principal y vistas
+  home.tsx          Inicio por rol, permisos del menú y alertas
+  care.tsx          Alergias y antecedentes, tratamiento y consentimientos
+  agenda.tsx        Citas, seguimientos y cirugías
+  billing.tsx       Cuentas, pagos y aseguradoras
+  management.tsx    Indicadores, usuarios, bitácora, respaldos e inventario
+  ui.tsx            Formularios y componentes compartidos
   clinical.tsx      Expediente clínico: historial por ingreso, notas, signos vitales y triage
   media.tsx         Visor y carga de imágenes/documentos
   labpharmacy.tsx   Laboratorio clínico (también su vista en el expediente) y farmacia
@@ -264,7 +285,7 @@ apps/web/src/
   forms.tsx         Directorio de pacientes con filtro de ingreso, admisión, camas y altas
   styles.css        Sistema de diseño y tokens visuales
 packages/contracts/ Tipos e interfaces TypeScript compartidos
-database/migrations/ Esquema SQL y migraciones (001 inicial, 002 clínico, 003 radiología)
+database/migrations/ Esquema SQL y migraciones (001 inicial, 002 clínico, 003 radiología, 004 propuesta completa)
 docs/               API, arquitectura, despliegue a producción y verificación
 .data/postgres/     Base de datos embebida (se crea sola; no se sube a Git)
 ```
